@@ -173,7 +173,7 @@ def publish(tmp,files,target=None):
         info.update(blob=git(tmp,'rev-parse',commit+':latest.zip').decode(),files=contents(files['latest.zip']))
     record.write_text(json.dumps(info))
     record.replace(state)
-    return dict(repo=name,commit=commit,changed=not same,count=len(files))
+    return dict(repo=target[0] if target else NAME,commit=commit,changed=not same,count=len(files))
 
 def push(digest):
     check(LOCK.acquire(False),'同步进行中')

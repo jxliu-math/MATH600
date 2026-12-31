@@ -70,6 +70,7 @@ class SyncTests(unittest.TestCase):
             with patch.object(g,'URL',remote.as_posix()),patch.object(g,'STATE',root/'base'),patch.object(g,'verify',return_value=1):
                 first=publish(1,b'one')
                 self.assertTrue(first['changed'])
+                self.assertEqual(first['repo'],g.NAME)
                 self.assertFalse(publish(2,b'one')['changed'])
                 old=g.STATE.read_bytes()
                 second=publish(3,b'two')
