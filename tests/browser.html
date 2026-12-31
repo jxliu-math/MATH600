@@ -1,0 +1,87 @@
+<!doctype html><meta charset="utf-8">
+<output>RUNNING</output>
+<script>
+const report=document.querySelector('output');
+async function check(width){
+ const frame=document.createElement('iframe');
+ frame.width=width; frame.height=940; frame.src='/';document.body.append(frame);
+ const wait=()=>new Promise(r=>setTimeout(r,100));
+ for(let i=0;i<40&&!frame.contentDocument?.querySelector('.paper');i++)await wait();
+ const d=frame.contentDocument, el=s=>d.querySelector(s);
+ const click=s=>el(s).click();
+ const set=(s,v,t='change')=>{el(s).value=v;el(s).dispatchEvent(new Event(t))};
+ const count=()=>d.querySelectorAll('.paper').length;
+ const ok=(x,msg)=>{if(!x)throw Error(width+' '+msg)};
+ const fit=()=>ok(d.documentElement.scrollWidth<=width,'overflow '+d.documentElement.scrollWidth);
+ fit();ok(el('.hero').textContent.includes('The Yamabe Problem'),'hero');
+ ok(el('.paper .tool').textContent.includes('Positive Mass'),'tool');
+ click('.paper .tool');fit();ok(count()===2&&el('.hero').textContent.includes('暂无代表'),'pmt');
+ click('[data-doc="lee-parker"] h4 button');ok(el('#detail .secondary').textContent.includes('未评估'),'detail');
+ click('#all');fit();ok(count()===6,'all');
+ ok(el('[data-doc="pending"]').textContent.includes('所属问题待归类'),'pending');
+ for(const id of ['lee-parker','brendle-wang','special','cmain'])ok(el('[data-doc="'+id+'"] .problem').textContent.includes('所属问题'),'tag '+id);
+ set('#grade','B-S');ok(count()===1&&el('.stat.B b').textContent==='1','bs');
+ click('#detail .read');
+ for(let i=0;i<24&&!el('dialog[open]');i++)await wait();
+ ok(el('#body').textContent.includes('交流问题')&&d.querySelectorAll('#body li').length===3,'B-S');
+ click('#close');await wait();
+ click('#all');click('[data-doc="brendle-wang"] h4 button');click('#detail .read');
+ for(let i=0;i<24&&!el('dialog[open]');i++)await wait();
+ ok(el('#body').textContent.includes('关键突破'),'B');
+ click('#close');await wait();
+ click('#all');set('#state','已阅读');ok(count()===2,'state');
+ click('#all');set('#q','Parker','input');ok(count()===1,'search');
+ click('#all');click('summary');click('[data-msc="35"]');click('[data-msc="35J"]');click('[data-msc="35J60"]');
+ ok(count()===4&&el('.stat.A b').textContent==='1','msc unique');fit();
+ click('[data-doc="shared"] .other');ok(el('.hero').textContent.includes('Shared'),'shared');
+ ok(el('.progress').textContent.includes('内积范数'),'covered scope');
+ click('[data-course]');fit();
+ ok(el('.hero').textContent.includes('185 / 200')&&d.querySelectorAll('.lesson').length===2,'budget');
+ click('.plan summary');fit();
+ click('[data-note="notes/shared/A.md"]');
+ for(let i=0;i<25&&!el('#reader[open]');i++)await wait();
+ ok(el('#reader[open]')&&el('#body strong')&&el('#body .katex-display')&&el('#body p .katex'),'render math and markdown');
+ ok(el('#body a[target="_blank"]')&&el('#body a[data-note]'),'links');
+ ok(el('#reader').scrollWidth<=width,'dialog width');
+ click('#source');ok(el('#body pre').textContent.includes('$$'),'source');click('#source');
+ click('#body a[data-note]');
+ for(let i=0;i<25&&!el('#caption').textContent.includes('Session');i++)await wait();
+ ok(el('#caption').textContent.includes('Session')&&el('#body .katex-display'),'session render');
+ click('#back');ok(el('#caption').textContent.includes('Shared'),'back');
+ click('#close');click('#history');click('.hero [data-p="one"]');fit();
+ set('#q','GRH','input');click('.filters [data-p="rh"]');ok(el('h2').textContent==='Riemann Hypothesis','alias');
+ if(width===375){
+   click('#all');click('#refresh');
+   for(let i=0;i<30&&count()!==7;i++)await wait();
+   ok(count()===7&&el('.stat.C b').textContent==='3','refresh');
+   set('#q','After Refresh','input');ok(count()===1&&el('.paper .problem').textContent.includes('Test one'),'new tag');
+   const act=async (op,expected)=>{
+    click('[data-op="'+op+'"]');
+    for(let i=0;i<70&&el('.notice')?.textContent.includes('正在处理');i++)await wait();
+    ok(el('.notice')?.textContent.includes(expected),op+' '+el('.notice')?.textContent);
+   };
+   click('#queue');fit();ok(d.querySelectorAll('.monitor').length===2,'queue');
+   await act('failure','未推进');await act('success','已更新');fit();
+   click('#backup');fit();await act('data','已生成');await act('verify','通过校验');
+   await act('restore','恢复到');fit();
+   const other=document.createElement('iframe');
+   other.src=el('#openCopy').href;document.body.append(other);
+   for(let i=0;i<50&&!other.contentDocument?.querySelector('.monitor');i++)await wait();
+   const restored=other.contentDocument;
+   ok(restored.body.textContent.includes('恢复副本')&&restored.querySelectorAll('.record').length===2,'restore history');
+   restored.querySelector('#history').click();restored.querySelector('[data-note="notes/shared/A.md"]').click();
+   for(let i=0;i<25&&!restored.querySelector('#body .katex-display');i++)await wait();
+   ok(restored.querySelector('#body .katex-display'),'restored note');
+   other.remove();
+   await act('project','已生成');
+ }
+ frame.remove();
+}
+if(location.hash==='#preview'){
+ report.outerHTML='<iframe width="390" height="1070" src="/"></iframe>';
+ const timer=setInterval(()=>{
+   const d=document.querySelector('iframe').contentDocument;
+   if(d.querySelector('.paper')){clearInterval(timer);d.querySelector('#backup').click()}
+ },80);
+}else (async()=>{try{await check(1366);await check(375);report.textContent='PASS 1366 375'}catch(e){report.textContent='FAIL '+e+' '+e.stack}})()
+</script>

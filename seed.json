@@ -1,0 +1,7 @@
+[
+ {"type":"problem","id":"yamabe","name":"Yamabe Problem","aliases":{"山边问题":"alias","Yamabe 问题":"alias"},"statement":"给定闭黎曼流形，能否在其共形类中找到标量曲率为常数的度量？","scope":"维数至少为三的闭流形","msc":["53C21"]},
+ {"type":"problem","id":"pmt","name":"Positive Mass Theorem","aliases":{"正质量定理":"alias"},"statement":"在适当的渐近平坦条件与能量条件下，总质量是否非负？零质量时有何刚性？","scope":"Lee–Parker 中作为证明工具，实际覆盖待评估","msc":["83C","53C21"]},
+ {"type":"problem","id":"rh","name":"Riemann Hypothesis","aliases":{"黎曼猜想":"alias","GRH":"generalized","Generalized Riemann Hypothesis":"generalized"},"statement":"黎曼 ζ 函数的所有非平凡零点是否都在临界线上？","scope":"同源分类样本，原始提出文献待核实","msc":["11M26"]},
+ {"id":"lee-parker","title":"The Yamabe Problem","authors":"John M. Lee · Thomas H. Parker","year":1987,"grade":"A","url":"https://users.math.msu.edu/users/parker/YamabeProblem.pdf","main":"yamabe","related":{"pmt":{"role":"tool"}},"summary":"Bull. AMS 17(1), 37–91 · Yamabe 问题综述","reason":"手册 §3、§13.4 选定的综述入口。正质量定理仅为计划关联，待阅读后评估覆盖。"},
+ {"id":"brendle-wang","title":"A Dimension Descent Scheme for the Positive Mass Theorem in Arbitrary Dimension","authors":"Simon Brendle · Yipeng Wang","year":2026,"grade":"B","url":"https://arxiv.org/abs/2604.08473","main":"pmt","state":"分类样本","summary":"任意维数正质量定理的降维方案，预印本待核验。","reason":"手册 §13.4 指定的 B 级校准样本，未作为问题代表。"}
+]
