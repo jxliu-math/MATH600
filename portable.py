@@ -14,7 +14,9 @@ web/manage.js web/theme.css web/vendor/katex.tgz web/vendor/markdown-it.tgz
 sample_course.py browser_test.py test_phase1.py test_phase2.py test_phase3.py tests/browser.html'''.split())
 MANIFEST='manifest.json'
 SYNC=set('.gitignore .gitattributes github_sync.py setup_assets.py test_phase4.py'.split())
-HANDOFF={'PROGRESS.md','MATH600_V1_Handoff.md'}
+LEGACY_HANDOFF={'PROGRESS.md','MATH600_V1_Handoff.md'}
+LESSON_GUIDE='上课指令.md'
+HANDOFF=LEGACY_HANDOFF|{LESSON_GUIDE}
 LOCAL=HANDOFF|{'MATH600_UI_Reference.html'}
 SHORTCUT={'创建桌面快捷方式.cmd','web/math600.ico'}
 DB='data/library.sqlite'
@@ -23,7 +25,7 @@ def ident():
     return datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S-')+uuid.uuid4().hex[:10]
 
 def permitted(name):
-    return name in COMMON|CODE|SHORTCUT|SYNC|{DB,'data/C.tsv','data/MSC2020.md'} or bool(re.fullmatch(
+    return name in COMMON|CODE|SHORTCUT|SYNC|{DB,LESSON_GUIDE,'data/C.tsv','data/MSC2020.md'} or bool(re.fullmatch(
         r'data/(?:problems/[\w-]+/index\.md|courses/[\w-]+/(?:index|(?:Session|Review)-\d+)\.md|notes/[\w-]+/(?:A|B|B-S)\.md|pdf/[\w-]+\.pdf)',name))
 
 def safe(name):
@@ -88,7 +90,7 @@ def validate_db(path,manifest):
                 required|=SHORTCUT
         if manifest.get('handoff') is True:
             require(manifest['kind']=='project' or not manifest['simulation'],'模拟数据包不得夹带交接文件')
-            required|=HANDOFF
+            required|=HANDOFF if manifest.get('lesson_guide') is True else LEGACY_HANDOFF
         require(set(manifest['files'])==required,'缺少必要文件或包含未登记文件')
 
 def unpack(zip_path,stage):
@@ -178,7 +180,8 @@ def backup(folder,kind='data',reason='manual',destination=None):
             handoff=kind=='project' or (Path(folder)==Path('data') and not simulation(lock))
             handoff=handoff and any((ROOT/n).exists() or (ROOT/n).is_symlink() for n in HANDOFF)
             if handoff:
-                for n in HANDOFF:
+                guide=ROOT/LESSON_GUIDE
+                for n in (HANDOFF if guide.exists() or guide.is_symlink() else LEGACY_HANDOFF):
                     p=ROOT/n
                     require(p.is_file() and p.resolve()==p and p.stat().st_nlink==1 and p.stat().st_size>0,'交接文件缺失、为空或链接异常 '+n)
                     files[n]=p
@@ -186,7 +189,8 @@ def backup(folder,kind='data',reason='manual',destination=None):
                 files[n]=root_path(n)
             m=dict(format='MATH600',version=1,schema=3,kind=kind,reason=reason,slot=name,
                    created=datetime.now(timezone.utc).isoformat(),policy='V1-2026-12-30',
-                   msc='MSC2020',simulation=simulation(lock),phase4=True,source_only=source_only,handoff=handoff,desktop_shortcut=kind=='project',files={})
+                   msc='MSC2020',simulation=simulation(lock),phase4=True,source_only=source_only,handoff=handoff,
+                   lesson_guide=LESSON_GUIDE in files,desktop_shortcut=kind=='project',files={})
             with zipfile.ZipFile(archive,'x',zipfile.ZIP_DEFLATED,compresslevel=5) as z:
                 for n,p in sorted(files.items()):
                     safe(n)

@@ -57,7 +57,7 @@ function githubPanel(){
  const button=(op,label)=>'<div class="actions"><button class="save" data-op="'+op+'" '+(busy?'disabled':'')+'>'+label+'</button></div>';
  return '<div class="monitors" style="overflow-wrap:anywhere">'+
  '<article class="monitor"><div class="eyebrow">GITHUB · 私有</div><h2>学习数据</h2>'+
- (s.dataRepo?link(s.dataRepo)+'<p>阅读状态、课程、笔记、旧版附件（如有）、分类、MSC、轮询、交接手册和进度文件。自动校验，保留本地 ZIP 和远端历史。</p>'+
+ (s.dataRepo?link(s.dataRepo)+'<p>阅读状态、课程、笔记、旧版附件（如有）、分类、MSC、轮询、交接手册、进度文件和上课指令。自动校验，保留本地 ZIP 和远端历史。</p>'+
  '<details><summary>备份范围与限制</summary><p>主库快照 latest.zip 未额外加密，最大 95 MiB。请确认有权保存旧版附件和交流资料。</p></details>'+
  button('github-data','一键备份数据到 GitHub'):'<p>本机尚未绑定私有数据仓库。</p>')+'</article>'+
  '<article class="monitor"><div class="eyebrow">GITHUB · 公开</div><h2>系统程序</h2>'+link(s.repo)+
@@ -68,7 +68,7 @@ function githubPanel(){
 function archivePage(){
  if(copyMode)return '<div class="empty">此处为恢复副本，核对后可返回原库管理备份。</div>';
  return githubPanel()+`<div class="monitors">
- <article class="monitor"><div class="eyebrow">DATA · 本机</div><h2>数据备份</h2><p>保存数据库快照、课程、笔记、旧版附件（如有）、分类规则、MSC 和轮询记录。主库还会备份已有的交接手册与进度文件。</p><button class="save" data-op="data">生成数据 ZIP</button></article>
+ <article class="monitor"><div class="eyebrow">DATA · 本机</div><h2>数据备份</h2><p>保存数据库快照、课程、笔记、旧版附件（如有）、分类规则、MSC 和轮询记录。主库还会备份已有的交接手册、进度文件和上课指令。</p><button class="save" data-op="data">生成数据 ZIP</button></article>
  <article class="monitor"><div class="eyebrow">PROJECT · 迁移</div><h2>完整项目</h2><p>包含数据备份、应用源码、离线渲染依赖、手册与启动脚本。新电脑需安装 Python。</p><button class="save" data-op="project">生成迁移 ZIP</button></article></div>
  <p class="muted">仅保存至本机 ${esc(service.storage)}。数据包和迁移包各保留最新一份，新包校验成功才替换同类旧包。恢复到全新目录。</p>
  ${service.copies?.length?'<details class="plan"><summary>已恢复的只读副本 · '+service.copies.length+'</summary>'+service.copies.map(id=>`<p><a href="${prefix}/copy/${esc(id)}#queue">${esc(id)} →</a></p>`).join('')+'</details>':''}
@@ -88,7 +88,7 @@ async function operate(b){
  if(busy||copyMode)return;
  const op=b.dataset.op,ctx=b.parentElement.dataset;
  if(op==='github'&&!confirm('确认同步 '+service.sync.files.length+' 个程序文件到公开仓库 '+service.sync.repo+' / main？学习数据不上传。'))return;
- if(op==='github-data'&&!confirm('确认上传主库数据快照到私有仓库 '+service.sync.dataRepo+'？包含阅读记录、课程、笔记、旧版附件（如有）、分类、MSC、轮询、交接手册和进度文件。ZIP 未额外加密，历史版本将保留。'))return;
+ if(op==='github-data'&&!confirm('确认上传主库数据快照到私有仓库 '+service.sync.dataRepo+'？包含阅读记录、课程、笔记、旧版附件（如有）、分类、MSC、轮询、交接手册、进度文件和上课指令。ZIP 未额外加密，历史版本将保留。'))return;
  busy=true;
  const x=op==='github-data'?{op,repo:service.sync.dataRepo,confirm:true}:op==='github'?{op,digest:service.sync.digest,confirm:true}:['data','project'].includes(op)?{op:'backup',kind:op}:['restore','verify'].includes(op)?{op,name:ctx.name}:
  op==='toggle'?{op,problem:ctx.item,enabled:b.dataset.enable==='yes'}:

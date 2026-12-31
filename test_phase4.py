@@ -13,6 +13,7 @@ class SyncTests(unittest.TestCase):
             self.assertNotIn(Path(name).suffix,['.sqlite','.pdf','.zip','.env','.tgz'])
         self.assertNotIn('PROGRESS.md',files)
         self.assertNotIn('MATH600_V1_Handoff.md',files)
+        self.assertNotIn('上课指令.md',files)
         with self.assertRaises(ValueError):
             g.push('stale')
         with self.assertRaises(Exception):
@@ -102,10 +103,14 @@ class SyncTests(unittest.TestCase):
                 setup_assets.install('input.zip',fetch)
                 self.assertTrue((target/'data/library.sqlite').is_file())
                 self.assertTrue(portable.backup('data','project')['verified'])
-                for name in portable.HANDOFF:
+                for name in portable.LEGACY_HANDOFF:
                     self.assertFalse((target/name).exists())
                     (target/name).write_text('private '+name,encoding='utf8')
+                legacy=portable.backup('data')
+                self.assertTrue(portable.restore(legacy['path'])['verified'])
+                (target/'上课指令.md').write_text('private guide',encoding='utf8')
                 package=portable.backup('data')
+                self.assertIn('上课指令.md',g.contents((target/package['path']).read_bytes()))
                 self.assertTrue(portable.HANDOFF<=g.contents((target/package['path']).read_bytes()).keys())
             clone=root/'clone'
             clone.mkdir()
