@@ -12,6 +12,7 @@ class SyncTests(unittest.TestCase):
             self.assertFalse(name.startswith(('data/','tests/demo','backups/','policy/')))
             self.assertNotIn(Path(name).suffix,['.sqlite','.pdf','.zip','.env','.tgz'])
         self.assertNotIn('PROGRESS.md',files)
+        self.assertNotIn('MATH600_V1_Handoff.md',files)
         with self.assertRaises(ValueError):
             g.push('stale')
         with self.assertRaises(Exception):
@@ -100,5 +101,21 @@ class SyncTests(unittest.TestCase):
                 shutil.copyfile(g.ROOT/package['path'],target/'input.zip')
                 setup_assets.install('input.zip',fetch)
                 self.assertTrue((target/'data/library.sqlite').is_file())
+                self.assertTrue(portable.backup('data','project')['verified'])
+                for name in portable.HANDOFF:
+                    self.assertFalse((target/name).exists())
+                    (target/name).write_text('private '+name,encoding='utf8')
+                package=portable.backup('data')
+                self.assertTrue(portable.HANDOFF<=g.contents((target/package['path']).read_bytes()).keys())
+            clone=root/'clone'
+            clone.mkdir()
+            for name in g.FILES:
+                (clone/name).parent.mkdir(parents=True,exist_ok=True)
+                shutil.copyfile(g.ROOT/name,clone/name)
+            shutil.copyfile(target/package['path'],clone/'input.zip')
+            with patch.object(setup_assets,'ROOT',clone),patch.object(portable,'ROOT',clone),patch.object(library,'ROOT',clone):
+                setup_assets.install('input.zip',fetch)
+                for name in portable.HANDOFF:
+                    self.assertEqual((clone/name).read_bytes(),(target/name).read_bytes())
                 self.assertTrue(portable.backup('data','project')['verified'])
 

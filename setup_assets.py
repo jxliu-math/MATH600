@@ -4,10 +4,10 @@ import sys
 from urllib.request import urlopen
 from library import ROOT, require
 from offline import HASHES
-from portable import restore
+from portable import restore, HANDOFF
 
 def install(archive=None,fetch=urlopen):
-    for name in ('data','policy','MSC_2020.csv','bootstrap-copy','web/vendor'):
+    for name in ('data','policy','MSC_2020.csv','bootstrap-copy','web/vendor',*HANDOFF):
         p=ROOT/name
         require(not p.exists() and not p.is_symlink() and p.resolve()==p,'请使用全新克隆目录')
     if archive:
@@ -40,7 +40,7 @@ def install(archive=None,fetch=urlopen):
             library.init(db)
             library.export(db,'data')
         return
-    for name in ('policy','MSC_2020.csv','data'):
+    for name in ('policy','MSC_2020.csv',*(n for n in HANDOFF if (ROOT/'bootstrap-copy'/n).is_file()),'data'):
         (ROOT/'bootstrap-copy'/name).rename(ROOT/name)
 
 if __name__=='__main__':

@@ -198,7 +198,10 @@ def push_data(repo):
         path=ROOT/backup['path']
         check(backup['size']<=95*1024*1024,'快照超过本应用 95 MiB 限制，仅保留本地 ZIP')
         raw=path.read_bytes()
-        contents(raw)
+        check(portable.HANDOFF<=contents(raw).keys(),'缺少交接手册或进度文件，已停止上传')
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
+            for name in portable.HANDOFF:
+                check(not SECRET.search(z.read(name)), '交接文件疑似包含凭据，已停止上传 '+name)
         with tempfile.TemporaryDirectory(dir=ROOT,prefix='.sync-') as tmp:
             tmp=Path(tmp)
             # Recheck the exact bytes that will be pushed, independent of the backup path.

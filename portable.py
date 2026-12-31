@@ -14,7 +14,8 @@ web/manage.js web/theme.css web/vendor/katex.tgz web/vendor/markdown-it.tgz
 sample_course.py browser_test.py test_phase1.py test_phase2.py test_phase3.py tests/browser.html'''.split())
 MANIFEST='manifest.json'
 SYNC=set('.gitignore .gitattributes github_sync.py setup_assets.py test_phase4.py'.split())
-LOCAL={'PROGRESS.md','MATH600_V1_Handoff.md','MATH600_UI_Reference.html'}
+HANDOFF={'PROGRESS.md','MATH600_V1_Handoff.md'}
+LOCAL=HANDOFF|{'MATH600_UI_Reference.html'}
 SHORTCUT={'创建桌面快捷方式.cmd','web/math600.ico'}
 DB='data/library.sqlite'
 CAP=16*1024**3
@@ -85,6 +86,9 @@ def validate_db(path,manifest):
                     required-=LOCAL
             if manifest.get('desktop_shortcut'):
                 required|=SHORTCUT
+        if manifest.get('handoff') is True:
+            require(manifest['kind']=='project' or not manifest['simulation'],'模拟数据包不得夹带交接文件')
+            required|=HANDOFF
         require(set(manifest['files'])==required,'缺少必要文件或包含未登记文件')
 
 def unpack(zip_path,stage):
@@ -170,12 +174,19 @@ def backup(folder,kind='data',reason='manual',destination=None):
                 p=root_path(Path(folder)/s)
                 require(p.is_relative_to(root_path(folder)) and p.is_file(),'缺少管理文件 '+s)
                 files['data/'+s]=p
-            source_only=all(not root_path(i).exists() for i in LOCAL)
+            source_only=not (ROOT/'MATH600_UI_Reference.html').exists()
+            handoff=kind=='project' or (Path(folder)==Path('data') and not simulation(lock))
+            handoff=handoff and any((ROOT/n).exists() or (ROOT/n).is_symlink() for n in HANDOFF)
+            if handoff:
+                for n in HANDOFF:
+                    p=ROOT/n
+                    require(p.is_file() and p.resolve()==p and p.stat().st_nlink==1 and p.stat().st_size>0,'交接文件缺失、为空或链接异常 '+n)
+                    files[n]=p
             for n in COMMON|(((CODE-LOCAL if source_only else CODE)|SHORTCUT|SYNC) if kind=='project' else set()):
                 files[n]=root_path(n)
             m=dict(format='MATH600',version=1,schema=3,kind=kind,reason=reason,slot=name,
                    created=datetime.now(timezone.utc).isoformat(),policy='V1-2026-12-30',
-                   msc='MSC2020',simulation=simulation(lock),phase4=True,source_only=source_only,desktop_shortcut=kind=='project',files={})
+                   msc='MSC2020',simulation=simulation(lock),phase4=True,source_only=source_only,handoff=handoff,desktop_shortcut=kind=='project',files={})
             with zipfile.ZipFile(archive,'x',zipfile.ZIP_DEFLATED,compresslevel=5) as z:
                 for n,p in sorted(files.items()):
                     safe(n)
