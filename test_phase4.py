@@ -21,13 +21,42 @@ class SyncTests(unittest.TestCase):
         self.assertTrue(g.SECRET.search(b'ghp_'+b'x'*40))
 
     def test_private(self):
-        repo=dict(id=1518814932,full_name=g.NAME,private=True,visibility='private',
+        repo=dict(id=1518814932,full_name=g.NAME,private=False,visibility='public',
                   permissions=dict(push=True),archived=False,default_branch='main')
-        for change in [dict(private=False),dict(id=1),dict(permissions=dict(push=False)),
+        for change in [dict(private=True),dict(id=1),dict(permissions=dict(push=False)),
                        dict(full_name='other'),dict(default_branch='other')]:
             with patch.object(g,'api',side_effect=[dict(login=g.OWNER),repo|change]):
                 with self.assertRaises(ValueError):
                     g.verify()
+
+    def test_data_isolation(self):
+        target=(g.OWNER+'/private-test',123)
+        repo=dict(id=123,full_name=target[0],private=False,visibility='public',
+                  permissions=dict(push=True),archived=False,default_branch='main')
+        with patch.object(g,'api',side_effect=[dict(login=g.OWNER),repo]):
+            with self.assertRaises(ValueError):
+                g.verify(target)
+        with self.assertRaises(ValueError):
+            g.publish(None,{'latest.zip':b'blocked'})
+        with patch.object(g,'data_config',return_value=target):
+            with self.assertRaises(ValueError):
+                g.publish(None,{'README.md':b'blocked'},target)
+        with self.assertRaises(Exception):
+            math600.manage('tests/demo',dict(op='github-data',confirm=True))
+
+    def test_blank_install(self):
+        import library
+        with tempfile.TemporaryDirectory(dir=g.ROOT/'tests') as folder:
+            root=Path(folder)
+            (root/'web').mkdir()
+            for name in ('schema.sql','phase2.sql','phase3.sql'):
+                (root/name).write_bytes((g.ROOT/name).read_bytes())
+            def fetch(url,timeout):
+                p=g.ROOT/'MSC_2020.csv' if url==library.SOURCE else g.ROOT/'web/vendor'/(url.split('/')[3]+'.tgz')
+                return io.BytesIO(p.read_bytes())
+            with patch.object(setup_assets,'ROOT',root),patch.object(library,'ROOT',root):
+                setup_assets.install(fetch=fetch)
+                self.assertTrue((root/'data/library.sqlite').is_file())
 
     def test_git(self):
         with tempfile.TemporaryDirectory(dir=g.ROOT/'tests') as folder:
@@ -37,7 +66,7 @@ class SyncTests(unittest.TestCase):
             def publish(n,raw):
                 tmp=root/str(n)
                 tmp.mkdir()
-                return g.publish(tmp,{'web/app.js':raw,'中文.cmd':b'echo test'})
+                return g.publish(tmp,{'web/app.js':raw,'创建桌面快捷方式.cmd':b'echo test'})
             with patch.object(g,'URL',remote.as_posix()),patch.object(g,'STATE',root/'base'),patch.object(g,'verify',return_value=1):
                 first=publish(1,b'one')
                 self.assertTrue(first['changed'])
@@ -48,7 +77,7 @@ class SyncTests(unittest.TestCase):
                 g.STATE.write_bytes(old)
                 with self.assertRaisesRegex(ValueError,'不一致'):
                     publish(4,b'three')
-                self.assertEqual(g.head(root),second['commit'])
+                self.assertEqual(g.head(root,g.URL),second['commit'])
 
     def test_clean_clone(self):
         import portable, shutil, library

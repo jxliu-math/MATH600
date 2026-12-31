@@ -1,5 +1,5 @@
 """Only reviewed program files go into an isolated, disposable Git object store."""
-import hashlib, json, os, re, subprocess, tempfile, threading
+import io, zipfile, hashlib, json, os, re, subprocess, tempfile, threading
 from pathlib import Path
 from urllib import request, error
 from library import ROOT
@@ -33,9 +33,22 @@ def snapshot():
                                         for k,v in files.items()]).encode()).hexdigest()
     return files,digest
 
+def data_config():
+    path=ROOT/'.github-data.json'
+    check(path.resolve()==path and path.is_file(),'本机尚未绑定私有数据仓库')
+    config=json.loads(path.read_text('utf8'))
+    repo=config['repo']
+    check(re.fullmatch(OWNER+r'/[A-Za-z0-9_.-]+',repo) and repo.lower()!=NAME.lower()
+          and type(config['id']) is int and config['id']!=1518814932,'数据仓库配置无效')
+    return repo,config['id']
+
 def preview():
     files,digest = snapshot()
-    return dict(repo=NAME, files=list(files), size=sum(map(len,files.values())), digest=digest)
+    try:
+        data_repo,_=data_config()
+    except (OSError,KeyError,TypeError,ValueError):
+        data_repo=None
+    return dict(repo=NAME,dataRepo=data_repo, files=list(files), size=sum(map(len,files.values())), digest=digest)
 
 def git(cwd,*args,data=b''):
     env={k:v for k,v in os.environ.items() if not k.upper().startswith(('GIT_','GCM_'))}
@@ -61,7 +74,7 @@ def git(cwd,*args,data=b''):
         if b'rejected' in err or b'non-fast-forward' in err:
             raise ValueError('推送被拒绝，可能有远端更新或分支保护，请先核对')
         raise ValueError('Git 操作失败，请检查网络、仓库权限或本地 Git 配置 · '+args[0])
-    return p.stdout.strip()
+    return p.stdout if args[0]=='cat-file' else p.stdout.strip()
 
 class NoRedirect(request.HTTPRedirectHandler):
     def redirect_request(self,*args):
@@ -83,23 +96,38 @@ def api(route, payload=None):
     except (OSError,ValueError):
         raise ValueError('GitHub 网络或响应异常，无法核验仓库') from None
 
-def verify():
+def verify(target=None):
     check(api('user')['login']==OWNER,'GitHub 登录账号不匹配')
-    r=api('repos/'+NAME)
-    check(r['id']==1518814932 and r['full_name']==NAME and r['private'] is True and r['visibility']=='private'
-          and r['permissions']['push'] and not r['archived'],'目标非指定私有仓库或无写权限')
+    repo,ident=target or (NAME,1518814932)
+    private=target is not None
+    r=api('repos/'+repo)
+    check(r['id']==ident and r['full_name']==repo and r['private'] is private and r['visibility']==('private' if private else 'public')
+          and r['permissions']['push'] and not r['archived'],'仓库身份、可见性或写权限不符，已停止')
     check(r['default_branch']=='main','默认分支不是 main，请先核对')
     return r['id']
 
-def head(tmp):
-    line=git(tmp,'ls-remote',URL,'refs/heads/main')
+def head(tmp,url):
+    line=git(tmp,'ls-remote',url,'refs/heads/main')
     if not line:
         return ''
     sha=line.split()[0].decode()
     check(re.fullmatch('[0-9a-f]{40}',sha),'远端版本无法识别')
     return sha
 
-def publish(tmp,files):
+def contents(raw):
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        m=json.loads(z.read('manifest.json'))
+        check(m['kind']=='data' and m['simulation'] is False,'仅支持主库数据快照')
+        return m['files']
+
+def publish(tmp,files,target=None):
+    name=target[0] if target else NAME
+    url='https://github.com/'+name+'.git' if target else URL
+    state=ROOT/'.github-data-head' if target else STATE
+    if target:
+        check(target==data_config() and set(files)=={'latest.zip'},'仅可上传指定数据快照')
+    else:
+        check(set(files)<=set(FILES),'源码清单外文件禁止公开')
     git(tmp,'init','--bare','-b','main','.')
     entries=[]
     for name,raw in files.items():
@@ -107,31 +135,45 @@ def publish(tmp,files):
         entries.append(b'100644 '+blob+b'\t'+name.encode()+b'\0')
     git(tmp,'update-index','-z','--index-info',data=b''.join(entries))
     tree=git(tmp,'write-tree')
-    repo=verify()
-    old=head(tmp)
-    check(not STATE.is_symlink() and STATE.resolve()==STATE,'同步记录路径异常')
-    previous=json.loads(STATE.read_text()) if STATE.exists() else {}
+    repo=verify(target)
+    old=head(tmp,url)
+    check(not state.is_symlink() and state.resolve()==state,'同步记录路径异常')
+    previous=json.loads(state.read_text()) if state.exists() else {}
     if previous:
         check(previous['repo']==repo,'仓库身份变更，已停止')
     same=False
     if old:
-        git(tmp,'fetch','--no-tags',URL,'refs/heads/main')
+        git(tmp,'fetch','--depth=1','--no-tags',url,'refs/heads/main')
         check(git(tmp,'rev-parse','FETCH_HEAD').decode()==old,'远端正在更新，请重试')
         same=git(tmp,'rev-parse','FETCH_HEAD^{tree}')==tree
+        if target and not same and git(tmp,'ls-tree','--name-only','FETCH_HEAD')==b'latest.zip':
+            # Compare snapshot contents independently of ZIP timestamps.
+            blob=git(tmp,'rev-parse','FETCH_HEAD:latest.zip').decode()
+            if previous.get('blob')==blob and previous.get('files')==contents(files['latest.zip']):
+                same=True
+            elif not previous and int(git(tmp,'cat-file','-s',blob))<=95*1024*1024:
+                import portable
+                remote=git(tmp,'cat-file','blob',blob)
+                (tmp/'remote.zip').write_bytes(remote)
+                portable.restore((tmp/'remote.zip').relative_to(ROOT))
+                same=contents(remote)==contents(files['latest.zip'])
         check(same or previous.get('head')==old,'远端版本与上次同步不一致，请先核对并合并，未覆盖')
     else:
-        check(not previous and not git(tmp,'ls-remote',URL),'远端分支发生变化，已停止')
+        check(not previous and not git(tmp,'ls-remote',url),'远端分支发生变化，已停止')
     commit=old
     if not same:
         commit=git(tmp,'commit-tree',tree.decode(),*(['-p',old] if old else []),
-                   '-m','Update MATH 600 application and tests').decode()
-        check(verify()==repo and head(tmp)==old,'远端已变化，推送停止')
-        git(tmp,'push','--no-follow-tags',URL,commit+':refs/heads/main')
-    check(verify()==repo and head(tmp)==commit,'远端复核失败，请检查 GitHub 提交')
+                   '-m','Back up learning data' if target else 'Update MATH 600 application and tests').decode()
+        check(verify(target)==repo and head(tmp,url)==old,'远端已变化，推送停止')
+        git(tmp,'push','--no-follow-tags',url,commit+':refs/heads/main')
+    check(verify(target)==repo and head(tmp,url)==commit,'远端复核失败，请检查 GitHub 提交')
     record=tmp/'confirmed.json'
-    record.write_text(json.dumps(dict(repo=repo,head=commit)))
-    record.replace(STATE)
-    return dict(repo=NAME,commit=commit,changed=not same,count=len(files))
+    info=dict(repo=repo,head=commit)
+    if target:
+        info.update(blob=git(tmp,'rev-parse',commit+':latest.zip').decode(),files=contents(files['latest.zip']))
+    record.write_text(json.dumps(info))
+    record.replace(state)
+    return dict(repo=name,commit=commit,changed=not same,count=len(files))
 
 def push(digest):
     check(LOCK.acquire(False),'同步进行中')
@@ -143,3 +185,26 @@ def push(digest):
     finally:
         LOCK.release()
 
+
+def push_data(repo):
+    import portable
+    check(LOCK.acquire(False),'同步进行中')
+    try:
+        target=data_config()
+        check(repo==target[0],'数据仓库已变化，请刷新确认')
+        verify(target)
+        backup=portable.backup('data','data')
+        check(not backup['simulation'] and backup['verified'],'仅可上传校验通过的主库快照')
+        path=ROOT/backup['path']
+        check(backup['size']<=95*1024*1024,'快照超过本应用 95 MiB 限制，仅保留本地 ZIP')
+        raw=path.read_bytes()
+        contents(raw)
+        with tempfile.TemporaryDirectory(dir=ROOT,prefix='.sync-') as tmp:
+            tmp=Path(tmp)
+            # Recheck the exact bytes that will be pushed, independent of the backup path.
+            (tmp/'check.zip').write_bytes(raw)
+            portable.restore((tmp/'check.zip').relative_to(ROOT))
+            result=publish(tmp,{'latest.zip':raw},target)
+            return dict(result,local=backup['path'])
+    finally:
+        LOCK.release()

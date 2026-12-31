@@ -49,7 +49,9 @@ def test():
         assert res.status==200
         if main.get('sync'):
             page=subprocess.run(opts+['--dump-dom','http://127.0.0.1:8601/#backup'],capture_output=True,timeout=45,check=True).stdout.decode()
-            assert '一键同步到 GitHub' in page and 'github_sync.py' in page and '生成数据 ZIP' in page
+            assert '一键更新系统到 GitHub' in page and 'github_sync.py' in page and '生成数据 ZIP' in page
+            if main['sync'].get('dataRepo'):
+                assert '一键备份数据到 GitHub' in page
             print('GitHub preview OK',len(main['sync']['files']))
         if main['hasDemo']:
             conn.request('GET','/demo/data')

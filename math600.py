@@ -77,11 +77,13 @@ def sync_info(folder):
 
 def manage(folder,x):
     op=x['op']
-    if op=='github':
+    if op in ('github','github-data'):
         lib.require(folder=='data' and x.get('confirm') is True,'需要在主库确认同步')
         with closing(lib.connect(folder)) as db:
             lib.require(not frontier.simulation(db),'模拟库禁止上传')
         import github_sync
+        if op=='github-data':
+            return github_sync.push_data(x.get('repo'))
         return github_sync.push(x.get('digest'))
     if op=='backup':
         return portable.backup(folder,x['kind'])

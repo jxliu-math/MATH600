@@ -48,11 +48,17 @@ function githubPanel(){
  const s=service.sync;
  if(!s)return '';
  if(s.error)return '<div class="record">GitHub 同步不可用 · '+esc(s.error)+'</div>';
- return '<article class="monitor" style="margin-bottom:18px;overflow-wrap:anywhere"><div class="eyebrow">GITHUB · 仅程序版本</div>'+
- '<h2><a href="https://github.com/'+esc(s.repo)+'" target="_blank" rel="noreferrer">'+esc(s.repo)+' ↗</a></h2>'+
- '<p>仅允许私有仓库 · main 分支。同步源码、测试和说明。课程、笔记、PDF、数据库、备份及个人进度留在本机。</p>'+
- '<details><summary>查看全部 '+s.files.length+' 个文件 · '+Math.ceil(s.size/1024)+' KB</summary><p style="overflow-wrap:anywhere">'+s.files.map(esc).join(' · ')+'</p></details>'+
- '<div class="actions"><button class="save" data-op="github" '+(busy?'disabled':'')+'>一键同步到 GitHub</button></div></article>';
+ const link=name=>'<a target="_blank" rel="noreferrer" href="https://github.com/'+esc(name)+'">'+esc(name)+' ↗</a>';
+ const button=(op,label)=>'<div class="actions"><button class="save" data-op="'+op+'" '+(busy?'disabled':'')+'>'+label+'</button></div>';
+ return '<div class="monitors" style="overflow-wrap:anywhere">'+
+ '<article class="monitor"><div class="eyebrow">GITHUB · 私有</div><h2>学习数据</h2>'+
+ (s.dataRepo?link(s.dataRepo)+'<p>阅读状态、课程、笔记、已登记 PDF、分类、MSC 和轮询。自动校验，保留本地 ZIP 和远端历史。</p>'+
+ '<details><summary>备份范围与限制</summary><p>主库快照 latest.zip 未额外加密，最大 95 MiB。请确认有权保存其中的 PDF 和交流资料。</p></details>'+
+ button('github-data','一键备份数据到 GitHub'):'<p>本机尚未绑定私有数据仓库。</p>')+'</article>'+
+ '<article class="monitor"><div class="eyebrow">GITHUB · 公开</div><h2>系统程序</h2>'+link(s.repo)+
+ '<p>源码、界面、测试、分类样例与说明。任何人都能查看。排除个人学习数据、备份和本机配置。</p>'+
+ '<details><summary>查看全部 '+s.files.length+' 个文件 · '+Math.ceil(s.size/1024)+' KB</summary><p>'+s.files.map(esc).join(' · ')+'</p></details>'+
+ button('github','一键更新系统到 GitHub')+'</article></div>';
 }
 function archivePage(){
  if(copyMode)return '<div class="empty">此处为恢复副本，核对后可返回原库管理备份。</div>';
@@ -70,15 +76,16 @@ function renderManage(){
  $('home').classList.remove('active');$('all').classList.remove('active');
  $('queue').classList.toggle('active',q);$('backup').classList.toggle('active',!q);
  $('title').textContent=q?'前沿轮询':'备份与恢复';
- document.querySelector('.subtitle').textContent=q?'按规范问题轮换，分别保存每次检索的时间范围。':'程序同步与本地备份分开操作 · 不自动上传';
+ document.querySelector('.subtitle').textContent=q?'按规范问题轮换，分别保存每次检索的时间范围。':'GitHub 同步与本地 ZIP · 仅在确认后上传';
  $('results').innerHTML=`<div class="notice" role="status">${notice}</div>${q?frontierPage():archivePage()}`;
 }
 async function operate(b){
  if(busy||copyMode)return;
  const op=b.dataset.op,ctx=b.parentElement.dataset;
- if(op==='github'&&!confirm('确认同步 '+service.sync.files.length+' 个程序文件到私有仓库 '+service.sync.repo+' / main？学习数据不上传。'))return;
+ if(op==='github'&&!confirm('确认同步 '+service.sync.files.length+' 个程序文件到公开仓库 '+service.sync.repo+' / main？学习数据不上传。'))return;
+ if(op==='github-data'&&!confirm('确认上传主库数据快照到私有仓库 '+service.sync.dataRepo+'？包含阅读记录、课程、笔记、已登记 PDF、分类、MSC 和轮询。ZIP 未额外加密，历史版本将保留。'))return;
  busy=true;
- const x=op==='github'?{op,digest:service.sync.digest,confirm:true}:['data','project'].includes(op)?{op:'backup',kind:op}:['restore','verify'].includes(op)?{op,name:ctx.name}:
+ const x=op==='github-data'?{op,repo:service.sync.dataRepo,confirm:true}:op==='github'?{op,digest:service.sync.digest,confirm:true}:['data','project'].includes(op)?{op:'backup',kind:op}:['restore','verify'].includes(op)?{op,name:ctx.name}:
  op==='toggle'?{op,problem:ctx.item,enabled:b.dataset.enable==='yes'}:
  {op:'simulate',problem:ctx.item,revision:Number(ctx.revision),ok:op==='success'};
  notice='正在处理…';renderManage();
@@ -86,8 +93,8 @@ async function operate(b){
   const response=await fetch(prefix+'/manage',{method:'POST',headers:{'Content-Type':'application/json','X-Math600':'local'},body:JSON.stringify(x)});
   const data=await response.json();if(!data.ok)throw Error(data.error);
   const r=data.result;
-  if(op==='github'){
-   notice=(r.changed?'已推送并核实':'远端已是相同版本，无需推送')+' · <a target="_blank" rel="noreferrer" href="https://github.com/'+esc(r.repo)+'/commit/'+esc(r.commit)+'">查看提交 '+esc(r.commit.slice(0,10))+' ↗</a> · 学习数据未上传';
+  if(op==='github'||op==='github-data'){
+   notice=(r.changed?'已推送并核实':'远端已是相同版本，无需推送')+' · <a target="_blank" rel="noreferrer" href="https://github.com/'+esc(r.repo)+'/commit/'+esc(r.commit)+'">查看提交 '+esc(r.commit.slice(0,10))+' ↗</a> · '+(op==='github'?'仅系统程序，学习数据未上传':'私有数据备份 · 本地副本 '+esc(r.local));
    busy=false;
   }else if(r.restored)notice=`已校验并恢复到 ${esc(r.restored)}　<a id="openCopy" href="${prefix}/copy/${r.restored.split('/').pop()}#queue">查看恢复副本 →</a>`;
   else if(r.verified)notice=(r.path?'已生成 '+esc(r.path)+' · ':'')+r.count+' 个文件通过校验';
