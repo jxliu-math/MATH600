@@ -5,24 +5,24 @@ const role={main:'主要问题',other:'其他已关联的覆盖问题',tool:'证
 const chip=(v,c='')=>'<span class="chip '+c+'">'+esc(v)+'</span>';
 const tag=(id,label,cls='problem')=>'<button class="chip '+cls+'" data-p="'+esc(id)+'">'+esc(label)+'</button>';
 const badge=d=>'<span class="grade '+d.grade+'">'+d.grade+'</span>'+(d.bs?'<span class="grade BS">B-S</span>':'');
-const mscTags=p=>p.msc.map(s=>'<button class="chip msc" data-msc="'+esc(s.code)+'">'+esc(s.priority+' MSC '+s.code+' · '+s.status)+'</button>').join('')||chip('MSC 待核实','msc');
-let ps={},docs=[],codes=[],pid,selected='',msc='';
+const mscTags=p=>p.msc.map(s=>chip(s.priority+' MSC '+s.code+' · '+s.status,'msc')).join('')||chip('MSC 待核实','msc');
+let ps={},docs=[],pid='',selected='',scope='';
+const filters=new Map();
+const docFields=['q','grade','state'];
 const doc=id=>docs.find(d=>d.id===id);
 const match=(d,p)=>d.links.some(r=>r.problem===p);
-const label=s=>s.code+' · '+(s.zh?s.zh+' / ':'')+s.en;
-function tree(){
- const q=$('code').value.trim().toLowerCase();
- const list=codes.filter(s=>q?label(s).toLowerCase().includes(q):(s.parent||'')===msc);
- const button=(c,t)=>`<button data-msc="${esc(c)}">${esc(t)}</button>`;
- const cur=codes.find(s=>s.code===msc);
- $('branches').innerHTML=(cur?button(cur.parent||'','‹ 上一级')+button('','全部学科'):'')+
- (list.map(s=>button(s.code,label(s))).join('')||'<small>没有下级或匹配项</small>');
+function switchScope(id){
+ if(scope===id)return;
+ filters.set(scope,docFields.map(k=>$(k).value));
+ docFields.forEach((k,i)=>$(k).value=filters.get(id)?.[i]||'');
+ scope=id;
 }
 function choose(id){
  exitManage();
  courseMode=false;
- pid=id; selected=msc=$('q').value=$('grade').value=$('state').value=$('code').value='';
- tree(); render();
+ pid=id;selected='';
+ if(id)$('home').open=true;
+ render();
 }
 function hero(p){
  const rep=doc(p.representative);
@@ -40,64 +40,108 @@ function card(d){
  <div class="chips">${d.links.filter(r=>r!==main).map(r=>tag(r.problem,role[r.role]+' · '+ps[r.problem].name,r.role)).join('')}</div>
  <p class="desc">${esc(d.summary)}</p><div class="chips meta">${chip(d.state,'status')}${mscTags(d)}</div></div><span class="arrow">›</span></div></article>`;
 }
+function noteHits(d,q){
+ return q?(d.notes||[]).filter(n=>n.index?.includes(q)):[];
+}
+function showPaper(id){
+ if(!doc(id))return;
+ exitManage();courseMode=false;pid='';switchScope('');selected=id;
+ if(!visible(doc(id)))docFields.forEach(k=>$(k).value='');
+ history.replaceState(null,'','#paper/'+encodeURIComponent(id));
+ render();$('detail')?.scrollIntoView({block:'start'});
+}
+function digestView(n){
+ if(!n?.text)return '';
+ const bs=n.kind==='B-S';
+ const text=bs?n.text:n.text.split(/^## 快速复习\s*$/m)[1]?.split(/^## /m)[0];
+ if(!text)return '';
+ const sections=text.split(bs?/^## /m:/^### /m).slice(1);
+ const blocks=sections.map(s=>{
+   const [name,...lines]=s.trim().split('\n');
+   if(bs&&!['核心问题','主要定理','方法','研究联系','交流问题'].includes(name))return '';
+   const label=name==='方法'?'数学思想与可迁移方法':name;
+   return `<section class="recall-item ${label==='数学思想与可迁移方法'?'transfer':label==='记忆要点'?'takeaway':''}"><h4>${esc(label)}</h4>${md.render(lines.join('\n'))}</section>`;
+ }).join('');
+ return `<div class="recall"><div class="eyebrow">${bs?'交流准备':n.kind==='A'?'快速复习 · 3–5 分钟':'快速复习 · 1–3 分钟'}</div>${blocks}</div>`;
+}
 function detail(d){
  if(!d)return '';
- return `<aside id="detail" class="detail"><div class="section-title">文献详情 · ${esc(d.id)}</div>
+ const cs=courses.filter(c=>c.doc===d.id||c.plan.papers.includes(d.id)||c.sessions.some(s=>s.papers.includes(d.id)));
+ const n=d.notes?.find(v=>v.kind===(d.bs?'B-S':d.grade));
+ const review=digestView(n);
+ const course=cs.map(c=>`<button class="course-link" data-course="${esc(c.id)}">进入大课${cs.length>1?' · '+esc(c.title):''} →</button>`).join('');
+ const reading=(d.notes||[]).filter(v=>v.text&&['B','B-S'].includes(v.kind)).map(v=>{
+   const more=sections(v,v===n&&v.kind==='B-S'?['核心问题','主要定理','方法','研究联系','交流问题']:[]);
+   return more?`<details><summary>${esc(v.kind)} 阅读笔记 · ${esc(v.title)}</summary>${more}</details>`:'';
+ }).join('');
+ return `<aside id="detail" class="detail">
+ <div class="section-title">文献详情</div>
  <div class="chips">${badge(d)}${chip(d.state,'status')}</div><h3>${esc(d.title)}</h3><p class="author">${esc(d.authors)} · ${d.year}</p>
  <div class="detail-block"><h4>所属数学问题</h4>${d.links.map(r=>`<button class="problem-ref ${r.role==='tool'?'secondary':r.role}" data-p="${esc(r.problem)}"><b>${esc(ps[r.problem].name)}</b>
- <span>${role[r.role]} · ${esc(r.coverage)}${ps[r.problem].representative===d.id?' · 有效 A 代表':''}</span>${esc(r.evidence)}</button>`).join('')||'所属问题待归类'}</div>
- <div class="detail-block"><h4>评级依据</h4><p>${esc(d.reason||d.summary)}</p><span class="muted">初评 ${esc(d.initial)} · 固有 ${esc(d.intrinsic)} · 最终 ${d.grade}</span></div>
- <div class="detail-block"><h4>文献 MSC</h4><div class="chips">${mscTags(d)}</div></div>
- ${noteList(d.notes||[])}
- <a class="source" target="_blank" rel="noreferrer" href="${esc(d.url)}">原文入口 ↗</a></aside>`;
+ <span>${role[r.role]} · ${esc(r.coverage)}${ps[r.problem].representative===d.id?' · 有效 A 代表':''}</span></button>`).join('')||'所属问题待归类'}</div>
+ ${review||`<div class="detail-block"><h4>${d.grade==='C'?'一句话进展':'文献概览'}</h4><p>${esc(d.summary)}</p>${n?.unavailable?'笔记暂时无法读取':''}</div>`}
+ <div class="paper-side">${reading}
+ <details><summary>评级与覆盖依据</summary><p>${esc(d.reason||d.summary)}</p><p class="muted">初评 ${esc(d.initial)} · 固有 ${esc(d.intrinsic)} · 最终 ${d.grade}</p>${d.links.filter(r=>r.evidence).map(r=>`<p>${esc(ps[r.problem].name)} · ${esc(r.evidence)}</p>`).join('')}</details>
+ <details><summary>书目与 MSC 分类</summary><p>${esc([d.doi,d.arxiv,n?.locator].filter(Boolean).join(' · '))}</p><p>${esc(d.msc.map(s=>s.priority+' '+s.code+' · '+s.status).join('、')||'MSC 待核实')}</p></details></div>
+ <div class="paper-actions">${course}<a class="source" target="_blank" rel="noreferrer" href="${esc(d.url)}">原文入口 ↗</a></div></aside>`;
+}
+function renderMenu(){
+ const q=norm($('problemSearch').value),p=ps[pid];
+ $('menu').innerHTML=Object.values(ps).filter(a=>!q||a.aliases.some(t=>norm(t.label).includes(q))).map(a=>`<button class="problem-btn ${p===a?'active':''}" data-p="${esc(a.id)}"><span class="dot"></span><span><strong>${esc(a.name)}</strong><small>${a.representative?'已选 A 代表':'暂无代表'} · ${esc(a.coverage)}</small></span></button>`).join('')||'<small class="muted">未找到数学问题</small>';
+}
+function visible(d){
+ const q=norm($('q').value),g=$('grade').value,st=$('state').value;
+ return (!pid||match(d,pid))&&(!g||d.grade===g||(g==='B-S'&&d.bs))&&(!st||d.state===st)&&(d.search.includes(q)||noteHits(d,q).length);
 }
 function render(){
- const q=$('q').value.normalize('NFKC').trim().toLowerCase(), g=$('grade').value, st=$('state').value;
  const p=ps[pid];
  $('home').classList.toggle('active',!!p);
  $('all').classList.toggle('active',!p);
- $('title').textContent=p?'数学知识库':'全部文献';
- $('menu').innerHTML=Object.values(ps).map(a=>`<button class="problem-btn ${p===a?'active':''}" data-p="${esc(a.id)}"><span class="dot"></span><span><strong>${esc(a.name)}</strong><small>${a.representative?'已选 A 代表':'暂无代表'} · ${esc(a.coverage)}</small></span></button>`).join('');
+ $('title').textContent=p?'数学问题':'全部文献';
+ renderMenu();
  $('history').classList.toggle('active',courseMode);
+ $('refresh').hidden=courseMode;
  document.querySelector('.toolbar').hidden=courseMode||!!managePage;
  if(managePage)return renderManage();
- document.querySelector('.subtitle').textContent=courseMode?'复习小课记录、验收依据与知识缺口':'按规范问题查阅代表文献与关联成果';
+ document.querySelector('.subtitle').textContent=courseMode?'按问题回顾结论、方法和知识边界':'按规范问题查阅代表文献与关联成果';
  if(courseMode)return renderCourses();
- const list=docs.filter(d=>(!p||match(d,pid))&&(!msc||d.codes.some(c=>c.startsWith(msc)))&&(!g||d.grade===g||(g==='B-S'&&d.bs))&&(!st||d.state===st)&&d.search.includes(q));
+ switchScope(pid);
+ document.querySelector('label[for=q]').textContent=p?'当前问题内搜索':'全库搜索';
+ const list=docs.filter(visible);
  if(p)list.sort((a,b)=>Number(b.links[0]?.problem===pid)-Number(a.links[0]?.problem===pid));
  if(!list.some(d=>d.id===selected))selected=list[0]?.id;
- const relevant=Object.values(ps).filter(a=>(msc||q)&&(!msc||a.msc.some(s=>s.code.startsWith(msc))||list.some(d=>match(d,a.id)))&&(!q||a.aliases.some(t=>t.label.toLowerCase().includes(q))));
- $('results').innerHTML=`<div class="filters">${msc?'<button data-msc="" class="chip status">'+esc(label(codes.find(s=>s.code===msc)))+' ×</button>':''}${relevant.map(a=>tag(a.id,a.name)).join('')}</div>
- ${p?hero(p)+progressPanel(p):''}<div class="stats">${['A','B','C'].map(c=>`<div class="stat ${c}"><small>${c} 级文献</small><b>${list.filter(d=>d.grade===c).length}</b></div>`).join('')}</div>
+ $('results').innerHTML=`${p?hero(p)+progressPanel(p):''}<div class="stats">${['A','B','C'].map(c=>`<div class="stat ${c}"><small>${c} 级文献</small><b>${list.filter(d=>d.grade===c).length}</b></div>`).join('')}</div>
  <div class="content"><section><div class="section-head"><h3>${p?'关联文献':'文献列表'}</h3><span>${list.length} 条 · 按文献去重</span></div>
  <div class="paper-list">${list.map(card).join('')||'<div class="empty">暂无符合条件的文献。</div>'}</div></section>${detail(doc(selected))}</div>
- <p class="footer-note">MSC 筛选包括文献及关联问题的索引。中文译名仅供辅助检索。B-S 按原等级统计。</p>`;
+ <p class="footer-note">B-S 按原等级统计。</p>`;
 }
 document.addEventListener('click',e=>{
- const b=e.target.closest('[data-p],[data-msc],[data-doc]');
+ const jump=e.target.closest('[data-paper]');
+ if(jump){e.preventDefault();showPaper(jump.dataset.paper);return}
+ const b=e.target.closest('[data-p],[data-doc]');
  if(!b)return;
  if('p' in b.dataset){choose(b.dataset.p);$('title').scrollIntoView({block:'nearest'});}
- else if('msc' in b.dataset){
-   exitManage();courseMode=false;msc=b.dataset.msc; pid=selected=$('code').value=''; tree(); render();
- }else{selected=b.dataset.doc;render();if(innerWidth<=900)$('detail').scrollIntoView();}
+ else{exitManage();selected=b.dataset.doc;render();$('detail')?.scrollIntoView({block:'start'});}
 });
-$('home').onclick=()=>choose(Object.keys(ps)[0]);
+$('problemSearch').oninput=renderMenu;
 $('all').onclick=()=>choose('');
-$('q').oninput=()=>{pid='';render()};
+$('q').oninput=render;
 $('grade').onchange=$('state').onchange=render;
-$('code').oninput=tree;
+
 async function get(path){
  const r=await fetch(path);if(!r.ok)throw Error(r.status);return r.json();
 }
 async function load(){
  try{
-   const [data,mscData]=await Promise.all([get(prefix+'/data'),codes.length?codes:get('/msc')]);
+   const data=await get(prefix+'/data');
+   ps=data.problems;docs=data.papers;
    initStudy(data);
    initManage(data);
-   ps=data.problems;docs=data.papers;codes=mscData;
    const st=$('state').value;
    $('state').replaceChildren(new Option('全部状态',''),...Array.from(new Set(docs.map(d=>d.state)),s=>new Option(s,s,false,s===st)));
-   pid??=Object.keys(ps)[0];tree();render();
+   if(!ps[pid])pid='';
+   if(location.hash.startsWith('#paper/')&&doc(location.hash.slice(7)))showPaper(location.hash.slice(7));
+   else render();
  }catch(err){$('results').textContent='读取失败，请检查本机服务。'+err;throw err}
 }
 $('refresh').onclick=load;

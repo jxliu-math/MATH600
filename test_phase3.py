@@ -181,6 +181,27 @@ class PhaseThree(unittest.TestCase):
         self.assertEqual(pack.digest(self.src/'library.sqlite'),old)
         self.assertFalse((lib.root_path(self.base)/'outside.txt').exists())
 
+    def test_latest_only(self):
+        from unittest.mock import patch
+        dest=self.src/'external'
+        dest.mkdir()
+        first=pack.backup(self.folder,destination=dest.relative_to(lib.ROOT))
+        path=lib.root_path(first['path'])
+        prior=path.read_bytes()
+        with patch.object(pack,'restore',side_effect=ValueError('invalid archive')):
+            self.assertRaises(ValueError,pack.backup,self.folder)
+        self.assertEqual(prior,path.read_bytes())
+        second=pack.backup(self.folder,'data','session',dest.relative_to(lib.ROOT))
+        self.assertEqual(first['path'],second['path'])
+        self.assertNotEqual(prior,path.read_bytes())
+        self.assertEqual(path.read_bytes(),lib.root_path(second['local_copy']).read_bytes())
+        self.assertEqual(len(pack.list_archives(self.folder)),1)
+        project=path.parent/'latest-project.zip'
+        project.write_bytes(b'not managed')
+        self.assertRaises(ValueError,pack.backup,self.folder,'project')
+        self.assertEqual(project.read_bytes(),b'not managed')
+        self.assertTrue(pack.restore(first['path'])['verified'])
+
     def test_cli_and_lock(self):
         cfg=dict(type='configure',problem='alias1',enabled=False)
         self.cli('poll','--root',str(self.folder),payload=cfg)

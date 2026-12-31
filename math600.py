@@ -85,6 +85,11 @@ def manage(folder,x):
         if op=='github-data':
             return github_sync.push_data(x.get('repo'))
         return github_sync.push(x.get('digest'))
+    if op=='finalize':
+        lib.require(x.get('confirm') is True and isinstance(x.get('digest'),str) and x['digest'],
+                    '请确认已核对档案并同意清除该课小课记录')
+        with closing(lib.connect(folder)) as db, db:
+            return portable.compact(db,folder,x['course'],x['digest'])
     if op=='backup':
         return portable.backup(folder,x['kind'])
     if op in ('verify','restore'):
@@ -139,6 +144,12 @@ def serve(folder,port,testing=False):
             if demo and route.startswith('/demo/'):
                 active='tests/demo'
                 route=route[5:]
+            comparison=re.fullmatch(r'/(before|after)(/data|/note|/msc)?',route) if active=='tests/demo' else None
+            if comparison:
+                active='tests/demo/comparison/'+comparison[1]+'/data'
+                if not lib.root_path(active+'/library.sqlite').is_file():
+                    return self.send_error(404)
+                route=comparison[2] or '/'
             copy=re.fullmatch(r'/copy/(\d{8}-\d{6}-[a-f0-9]{10})(/data|/note|/msc)?',route)
             if copy:
                 if copy[1] not in copies(active):
@@ -162,9 +173,25 @@ def serve(folder,port,testing=False):
                         except (KeyError,ValueError,OSError):
                             return self.send_error(404)
                     elif route=='/data':
-                        raw=encode(dict(lib.snapshot(db),hasDemo=demo,sync=None if copy or frontier.simulation(db) else sync_info(active),simulation=frontier.simulation(db),
-                                        frontier=frontier.status(db),archives=[] if copy else portable.list_archives(active),
-                                        copies=[] if copy else copies(active),storage=portable.archive_dir(active).relative_to(lib.ROOT).as_posix()))
+                        view=lib.snapshot(db)
+                        for paper in view['papers']:
+                            for note in paper['notes']:
+                                try:
+                                    note['text']=teaching.read_note(db,active,note['path'])['markdown']
+                                except (OSError,ValueError):
+                                    note['unavailable']=True
+                        if not (copy or comparison):
+                            for course in view['courses']:
+                                if course['stage']=='待确认归档':
+                                    try:
+                                        course['confirmation']=portable.compact(db,active,course['id'])['digest']
+                                    except (OSError,ValueError,sqlite3.Error) as exc:
+                                        course['pending_reason']=str(exc)
+                        view['comparison']=comparison[1] if comparison else None
+                        view['hasComparison']=active=='tests/demo' and all(lib.root_path('tests/demo/comparison/'+side+'/data/library.sqlite').is_file() for side in ('before','after'))
+                        raw=encode(dict(view,hasDemo=demo,sync=None if copy or comparison or frontier.simulation(db) else sync_info(active),simulation=frontier.simulation(db),
+                                        frontier=frontier.status(db),archives=[] if copy or comparison else portable.list_archives(active),
+                                        copies=[] if copy or comparison else copies(active),storage=portable.archive_dir(active).relative_to(lib.ROOT).as_posix()))
                     else:
                         raw=encode(lib.catalog(db))
             else:
@@ -191,10 +218,11 @@ class Parser(argparse.ArgumentParser):
 def run():
     parser=Parser()
     parser.add_argument('action',choices=['init','upgrade','register','query','msc','serve','export','study','check','note','courses',
-                                          'queue','poll','backup','restore','verify','attach'])
+                                          'queue','poll','backup','restore','verify','attach','compact'])
     parser.add_argument('--limit',type=int,default=3)
     parser.add_argument('--kind',choices=['data','project'],default='data')
     parser.add_argument('--target')
+    parser.add_argument('--confirmed-archive')
     parser.add_argument('--authorized-destination')
     parser.add_argument('--path')
     parser.add_argument('--root',default='data')
@@ -236,8 +264,10 @@ def run():
             return frontier.run(db,folder,json.loads(lib.root_path(a.file).read_text(encoding='utf-8-sig') if a.file else sys.stdin.read()))
         if a.action=='backup':
             return portable.backup(folder,a.kind,destination=a.authorized_destination)
+        if a.action=='compact':
+            return portable.compact(db,folder,a.target,a.confirmed_archive)
         if a.action=='attach':
-            return portable.register_pdf(db,folder,a.path)
+            raise ValueError('已停用 PDF 登记，请保留原文链接与页码，笔记整理为系统内正文')
         if a.action in ('init','register','export','study'):
             if not db.in_transaction:
                 db.execute('begin immediate')

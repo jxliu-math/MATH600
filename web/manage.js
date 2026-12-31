@@ -1,17 +1,22 @@
 'use strict';
 let managePage='',service,notice='',busy=false;
-const copyMode=prefix.includes('/copy/');
+const copyMode=prefix.includes('/copy/')||['/demo/before','/demo/after'].includes(prefix);
 const clock=t=>t?esc(t.replace('T',' ').replace('Z','')):'尚无';
 function initManage(data){
  service=data;
- if(copyMode){
+ if(data.comparison||data.hasComparison){
+  const before=data.comparison==='before';
+  $('switch').innerHTML=`<div class="demo compare"><strong>模拟结课 · ${data.comparison?'只读对照':'原模拟库'}</strong>
+  <nav aria-label="结课对照"><a href="/demo/before#history" ${before?'aria-current="page"':''}>清理前</a><a href="/demo/after#history" ${data.comparison==='after'?'aria-current="page"':''}>清理后</a></nav>
+  <a href="${data.comparison?'/demo#history':'/'}">${data.comparison?'返回模拟库':'返回主库'} →</a></div>`;
+ }else if(copyMode){
   $('switch').innerHTML=`<div class="demo"><strong>恢复副本 · ${data.simulation?'模拟资料':'只读核对'}</strong><a href="${prefix.split('/copy/')[0]||'/'}#backup">返回原库 →</a></div>`;
  }else if(data.simulation&&!prefix){
   $('switch').innerHTML='<div class="demo">独立模拟库 · 不计入真实学习</div>';
  }
 }
 function exitManage(){
- if(managePage||location.hash==='#history')history.replaceState(null,'',location.pathname);
+ if(managePage||location.hash==='#history'||location.hash.startsWith('#paper/'))history.replaceState(null,'',location.pathname);
  managePage=notice='';
  $('queue').classList.remove('active');
  $('backup').classList.remove('active');
@@ -52,8 +57,8 @@ function githubPanel(){
  const button=(op,label)=>'<div class="actions"><button class="save" data-op="'+op+'" '+(busy?'disabled':'')+'>'+label+'</button></div>';
  return '<div class="monitors" style="overflow-wrap:anywhere">'+
  '<article class="monitor"><div class="eyebrow">GITHUB · 私有</div><h2>学习数据</h2>'+
- (s.dataRepo?link(s.dataRepo)+'<p>阅读状态、课程、笔记、已登记 PDF、分类、MSC 和轮询。自动校验，保留本地 ZIP 和远端历史。</p>'+
- '<details><summary>备份范围与限制</summary><p>主库快照 latest.zip 未额外加密，最大 95 MiB。请确认有权保存其中的 PDF 和交流资料。</p></details>'+
+ (s.dataRepo?link(s.dataRepo)+'<p>阅读状态、课程、笔记、旧版附件（如有）、分类、MSC 和轮询。自动校验，保留本地 ZIP 和远端历史。</p>'+
+ '<details><summary>备份范围与限制</summary><p>主库快照 latest.zip 未额外加密，最大 95 MiB。请确认有权保存旧版附件和交流资料。</p></details>'+
  button('github-data','一键备份数据到 GitHub'):'<p>本机尚未绑定私有数据仓库。</p>')+'</article>'+
  '<article class="monitor"><div class="eyebrow">GITHUB · 公开</div><h2>系统程序</h2>'+link(s.repo)+
  '<p>源码、界面、测试、分类样例与说明。任何人都能查看。排除个人学习数据、备份和本机配置。</p>'+
@@ -63,12 +68,12 @@ function githubPanel(){
 function archivePage(){
  if(copyMode)return '<div class="empty">此处为恢复副本，核对后可返回原库管理备份。</div>';
  return githubPanel()+`<div class="monitors">
- <article class="monitor"><div class="eyebrow">DATA · 本机</div><h2>数据备份</h2><p>保存数据库快照、课程、笔记、已登记 PDF、分类规则、MSC 和轮询记录。</p><button class="save" data-op="data">生成数据 ZIP</button></article>
+ <article class="monitor"><div class="eyebrow">DATA · 本机</div><h2>数据备份</h2><p>保存数据库快照、课程、笔记、旧版附件（如有）、分类规则、MSC 和轮询记录。</p><button class="save" data-op="data">生成数据 ZIP</button></article>
  <article class="monitor"><div class="eyebrow">PROJECT · 迁移</div><h2>完整项目</h2><p>包含数据备份、应用源码、离线渲染依赖、手册与启动脚本。新电脑需安装 Python。</p><button class="save" data-op="project">生成迁移 ZIP</button></article></div>
- <p class="muted">仅保存至本机 ${esc(service.storage)}。恢复时先校验，再写入全新目录，原库保持不变。</p>
+ <p class="muted">仅保存至本机 ${esc(service.storage)}。数据包和迁移包各保留最新一份，新包校验成功才替换同类旧包。恢复到全新目录。</p>
  ${service.copies?.length?'<details class="plan"><summary>已恢复的只读副本 · '+service.copies.length+'</summary>'+service.copies.map(id=>`<p><a href="${prefix}/copy/${esc(id)}#queue">${esc(id)} →</a></p>`).join('')+'</details>':''}
  <div class="section-head"><h3>本地备份</h3><span>${service.archives.length} 个文件</span></div>
- ${service.archives.map(a=>`<article class="record archive"><div><b>${esc(a.name)}</b><p class="muted">${(a.size/1048576).toFixed(2)} MB</p></div>
+ ${service.archives.map(a=>`<article class="record archive"><div><b>${esc(a.name)}</b><p class="muted">${new Date(a.updated).toLocaleString("zh-CN")} · ${(a.size/1048576).toFixed(2)} MB</p></div>
  <div class="actions" data-name="${esc(a.name)}"><button data-op="verify">校验</button><button data-op="restore">恢复到新目录</button></div></article>`).join('')||'<div class="empty">暂无本地 ZIP。首次导出完成后可在此校验和恢复。</div>'}`;
 }
 function renderManage(){
@@ -83,7 +88,7 @@ async function operate(b){
  if(busy||copyMode)return;
  const op=b.dataset.op,ctx=b.parentElement.dataset;
  if(op==='github'&&!confirm('确认同步 '+service.sync.files.length+' 个程序文件到公开仓库 '+service.sync.repo+' / main？学习数据不上传。'))return;
- if(op==='github-data'&&!confirm('确认上传主库数据快照到私有仓库 '+service.sync.dataRepo+'？包含阅读记录、课程、笔记、已登记 PDF、分类、MSC 和轮询。ZIP 未额外加密，历史版本将保留。'))return;
+ if(op==='github-data'&&!confirm('确认上传主库数据快照到私有仓库 '+service.sync.dataRepo+'？包含阅读记录、课程、笔记、旧版附件（如有）、分类、MSC 和轮询。ZIP 未额外加密，历史版本将保留。'))return;
  busy=true;
  const x=op==='github-data'?{op,repo:service.sync.dataRepo,confirm:true}:op==='github'?{op,digest:service.sync.digest,confirm:true}:['data','project'].includes(op)?{op:'backup',kind:op}:['restore','verify'].includes(op)?{op,name:ctx.name}:
  op==='toggle'?{op,problem:ctx.item,enabled:b.dataset.enable==='yes'}:
@@ -109,6 +114,7 @@ function bindManage(){
  function fromHash(){
   const id=location.hash.slice(1);
   if(['queue','backup'].includes(id))navManage(id);
+  else if(service&&id.startsWith('paper/'))showPaper(id.slice(6));
  }
  fromHash();window.addEventListener('hashchange',fromHash);
 }

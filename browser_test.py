@@ -32,7 +32,14 @@ def test():
                     lib.register(writer,dict(id='added',grade='C',main='one',title='After Refresh',
                         authors='Tester',year=2002,summary='测试',url='https://example.org/refresh'))
                 writer.close()
-            return original(conn)
+            view=original(conn)
+            for i in range(18):
+                name=f'Extra {i}'
+                view['problems'][name]=dict(view['problems']['one'],id=name,name=name,aliases=[dict(label=name)])
+            old=dict(view['courses'][0],id='earlier',created='2001-01-01',title='Earlier',stage='已结课',
+                     doc='lee-parker',sessions=[],assessments=[],used=0,plan=dict(roles=[],papers=[],lessons=[]))
+            view['courses'].insert(0,old)
+            return view
         math600.lib.snapshot=with_change
         threading.Thread(target=serve,args=(folder,18607,True),daemon=True).start()
         opts=[str(edge),'--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check',
@@ -63,7 +70,7 @@ def test():
         conn.close()
         for w,h in [(1440,960),(390,1100)]:
             url=('http://127.0.0.1:8601/'+('demo' if main['hasDemo'] else '')+'#queue') if w==1440 else 'http://127.0.0.1:18607/test#preview'
-            subprocess.run(opts+['--window-size='+str(max(w,540))+','+str(h),'--screenshot='+str(lib.ROOT/'tests'/f'phase4-{w}.png'),url],capture_output=True,timeout=40,check=True)
+            subprocess.run(opts+['--window-size='+str(max(w,540))+','+str(h),'--screenshot='+str(Path(tmp)/f'phase4-{w}.png'),url],capture_output=True,timeout=40,check=True)
         package=portable.backup(folder,'project')
         target=folder/'new machine'
         portable.restore(package['path'],target)
@@ -71,7 +78,7 @@ def test():
                              stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         try:
             assert run.stdout.readline().strip()==b'http://127.0.0.1:18608/'
-            for view,expected in [('queue',['失败','成功','Test one','Test two']),('history',['Shared','185 / 200'])]:
+            for view,expected in [('queue',['失败','成功','Test one','Test two']),('history',['投影与不等式 · 模拟大课','185 分钟','已结课'])]:
                 page=subprocess.run(opts+['--dump-dom','http://127.0.0.1:18608/#'+view],capture_output=True,timeout=45,check=True).stdout.decode()
                 assert all(k in page for k in expected),page[-800:]
             print('Restored project startup / history / coverage OK')

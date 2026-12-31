@@ -38,7 +38,7 @@ def archive_dir(folder):
     return root_path('backups' if Path(folder)==Path('data') else Path(folder)/'backups')
 
 def list_archives(folder):
-    return [dict(name=f.name,size=f.stat().st_size) for f in sorted(archive_dir(folder).glob('*.zip'),reverse=True)
+    return [dict(name=f.name,size=f.stat().st_size,updated=int(f.stat().st_mtime*1000)) for f in sorted(archive_dir(folder).glob('*.zip'),reverse=True)
             if f.is_file() and not f.is_symlink()]
 
 def managed(db):
@@ -140,11 +140,22 @@ def restore(zip_path,target=None):
     return dict(kind=m['kind'],verified=True,count=len(m['files']),simulation=m['simulation'],
                 restored=target.relative_to(ROOT).as_posix() if target else None)
 
+def publish_zip(source,target,kind,simulated):
+    require(not target.is_symlink() and target.resolve()==target,'备份路径异常')
+    if target.exists():
+        require(target.is_file() and target.stat().st_nlink==1 and zipfile.is_zipfile(target),'已有同名文件，未覆盖')
+        with zipfile.ZipFile(target) as previous:
+            require(MANIFEST in previous.namelist() and previous.getinfo(MANIFEST).file_size<=8*1024**2,'非系统生成的备份，未覆盖')
+            meta=json.loads(previous.read(MANIFEST))
+            require(meta.get('format')=='MATH600' and meta.get('slot')==target.name
+                    and meta.get('kind')==kind and meta.get('simulation') is simulated,'同名文件不属于当前备份，未覆盖')
+    source.replace(target)
+
 def backup(folder,kind='data',reason='manual',destination=None):
     require(kind in ('data','project') and reason in ('manual','session','course','upgrade'),'非法备份类型')
     base=archive_dir(folder)
     base.mkdir(exist_ok=True,parents=True)
-    name=f'{ident()}-{kind}-{reason}.zip'
+    name=f'latest-{kind}.zip'
     with tempfile.TemporaryDirectory(dir=base,prefix='snapshot-') as tmp:
         temp=Path(tmp)
         archive=temp/'package.tmp'
@@ -162,7 +173,7 @@ def backup(folder,kind='data',reason='manual',destination=None):
             source_only=all(not root_path(i).exists() for i in LOCAL)
             for n in COMMON|(((CODE-LOCAL if source_only else CODE)|SHORTCUT|SYNC) if kind=='project' else set()):
                 files[n]=root_path(n)
-            m=dict(format='MATH600',version=1,schema=3,kind=kind,reason=reason,
+            m=dict(format='MATH600',version=1,schema=3,kind=kind,reason=reason,slot=name,
                    created=datetime.now(timezone.utc).isoformat(),policy='V1-2026-12-30',
                    msc='MSC2020',simulation=simulation(lock),phase4=True,source_only=source_only,desktop_shortcut=kind=='project',files={})
             with zipfile.ZipFile(archive,'x',zipfile.ZIP_DEFLATED,compresslevel=5) as z:
@@ -172,8 +183,8 @@ def backup(folder,kind='data',reason='manual',destination=None):
                     z.write(p,n)
                 z.writestr(MANIFEST,json.dumps(m,ensure_ascii=False,indent=2))
             require(all(digest(p)==m['files'][n]['sha256'] for n,p in files.items()),'备份期间文件变化，请重试')
-        result=restore(archive.relative_to(ROOT))
-        archive.rename(base/name)
+            result=restore(archive.relative_to(ROOT))
+            publish_zip(archive,base/name,kind,m['simulation'])
     result.update(name=name,path=(base/name).relative_to(ROOT).as_posix(),size=(base/name).stat().st_size)
     if destination:
         try:
@@ -184,10 +195,77 @@ def backup(folder,kind='data',reason='manual',destination=None):
                 temp=Path(tmp)/'closed.part'
                 shutil.copyfile(base/name,temp)
                 require(digest(temp)==digest(base/name),'本地副本校验失败')
-                require(not (dest/name).exists(),'拒绝覆盖已有副本')
-                temp.rename(dest/name)
+                publish_zip(temp,dest/name,kind,m['simulation'])
             result['local_copy']=(dest/name).relative_to(ROOT).as_posix() if dest.is_relative_to(ROOT) else name
             result['remote_sync']='未核验'
         except Exception as exc:
             result['copy_error']=str(exc)
     return result
+
+def compact(db,folder,cid,confirmed=None):
+    """Explicit second step after a human has read the completed archive."""
+    import teaching
+    require(isinstance(cid,str) and re.fullmatch(r'[\w-]+',cid),'请选择一门大课')
+    base=root_path(folder)
+    def inspect():
+        c=next((c for c in teaching.courses(db) if c['id']==cid),None)
+        require(c and c['state']=='已完成','仅允许整理已完成大课')
+        archive=f"notes/{c['doc']}/A.md"
+        index=f'courses/{cid}/index.md'
+        paths=[s['path'] for s in c['sessions']]
+        require(paths and all(p==f"courses/{cid}/Session-{s['seq']:02}.md" for p,s in zip(paths,c['sessions'])),'小课已整理或路径异常')
+        require({n['path'] for n in c['notes'] if n['kind']=='Session'}==set(paths)
+                and any(n['kind']=='A' and n['path']==archive for n in c['notes']),'归档索引不一致')
+        hashes={}
+        for name in [archive,index,*paths]:
+            safe('data/'+name)
+            path=base/name
+            require(path.resolve()==path and path.is_file() and path.stat().st_nlink==1,'文件缺失或存在链接')
+            hashes[name]=digest(path)
+            require(db.execute('select 1 from exports where path=? and digest=?',(name,hashes[name])).fetchone(),'检测到手工修改，停止整理')
+        text=(base/archive).read_text('utf8')
+        require('\n## 课后取舍\n' in text and 'Session-' not in text,'请先确认取舍并将独立小课引用整理进档案')
+        token=hashlib.sha256(json.dumps([str(Path(folder)),cid,hashes],sort_keys=True).encode()).hexdigest()
+        return dict(course=cid,archive=archive,index=index,sessions=paths,digest=token)
+    preview=inspect()
+    if confirmed is None:
+        return preview
+    require(confirmed==preview['digest'],'未确认当前档案版本')
+    saved=backup(folder,'data')
+    require(saved['verified'],'备份校验失败')
+    db.execute('begin immediate')
+    require(inspect()==preview,'整理期间内容变化')
+    paths=preview['sessions']
+    index=preview['index']
+    originals={name:(base/name).read_bytes() for name in paths+[index]}
+    with zipfile.ZipFile(root_path(saved['path'])) as z:
+        require(all(z.read('data/'+name)==raw for name,raw in originals.items())
+                and z.read('data/'+preview['archive'])==(base/preview['archive']).read_bytes(),'快照与当前文件不符')
+    try:
+        for path in paths:
+            db.execute("delete from notes where course=? and kind='Session' and path=?",(cid,path))
+            db.execute('delete from exports where path=?',(path,))
+        db.execute('update lessons set path=NULL where course=?',(cid,))
+        files={}
+        teaching.indices(dict(courses=[c for c in teaching.courses(db) if c['id']==cid],problems={}),files)
+        raw=files[index].encode()
+        db.execute('update exports set digest=? where path=?',(hashlib.sha256(raw).hexdigest(),index))
+        (base/index).write_bytes(raw)
+        for path in paths:
+            require((base/path).read_bytes()==originals[path],'小课内容发生变化')
+            (base/path).unlink()
+        db.execute("insert into decisions(event,target,detail) values('compact',?,?)",(cid,confirmed))
+        db.commit()
+    except Exception:
+        db.rollback()
+        for name,raw in originals.items():
+            if name==index or not (base/name).exists():
+                (base/name).write_bytes(raw)
+        raise
+    # Keep the pre-cleanup snapshot until its successor is verified.
+    try:
+        latest=backup(folder,'data','course')
+    except Exception as exc:
+        return dict(course=cid,removed=len(paths),backup=saved['path'],
+                    backup_error='已结课，但最新备份更新失败，保留清理前副本。请重新生成数据 ZIP。'+str(exc))
+    return dict(course=cid,removed=len(paths),backup=latest['path'])

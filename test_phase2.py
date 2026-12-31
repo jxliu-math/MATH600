@@ -49,7 +49,7 @@ class PhaseTwo(unittest.TestCase):
         self.assertEqual(self.cli('courses')[0]['state'],'待验收')
         self.review['assessments'][1]['monitor']=True
         saved=self.cli('study',payload=self.review)
-        self.assertTrue(saved['backup']['name'].endswith('-course.zip'))
+        self.assertEqual(saved['backup']['name'],'latest-data.zip')
         self.assertEqual(self.cli('queue')['queue'][0]['problem'],'extra')
         result=self.cli('query','--problem','extra')
         self.assertEqual(result['problems']['extra']['representative'],'lee-parker')
@@ -61,6 +61,44 @@ class PhaseTwo(unittest.TestCase):
         self.assertIn('小课 2',(self.path/'problems/extra/index.md').read_text(encoding='utf8'))
         self.assertEqual(self.db.execute('pragma integrity_check').fetchone()[0],'ok')
         self.assertFalse(self.db.execute('pragma foreign_key_check').fetchall())
+
+    def test_compact(self):
+        self.study(self.plan,self.first,self.second)
+        self.cli('compact','--target','seminar',success=False)
+        self.study(self.review)
+        args=('compact','--target','seminar')
+        self.assertEqual(self.cli('courses')[0]['stage'],'待确认归档')
+        plan=self.cli(*args)
+        self.cli(*args,'--confirmed-archive','wrong',success=False)
+        self.assertEqual(len(list(self.path.rglob('Session-*.md'))),2)
+        a=(self.path/plan['archive']).read_bytes()
+        result=self.cli(*args,'--confirmed-archive',plan['digest'])
+        self.assertEqual(result['removed'],2)
+        self.assertEqual(self.cli('courses')[0]['stage'],'已结课')
+        self.assertNotIn('## 课次',(self.path/plan['index']).read_text('utf8'))
+        self.assertFalse(list(self.path.rglob('Session-*.md')))
+        self.assertEqual((self.path/plan['archive']).read_bytes(),a)
+        self.assertNotIn('Session-',(self.path/plan['index']).read_text('utf8'))
+        self.assertEqual(self.cli('courses')[0]['used'],185)
+        self.assertIn('brendle-wang',self.cli('courses')[0]['sessions'][0]['papers'])
+        import zipfile
+        with zipfile.ZipFile(lib.root_path(result['backup'])) as archive:
+            self.assertFalse(any('Session-' in name for name in archive.namelist()))
+            self.assertEqual(archive.read('data/'+plan['archive']),a)
+        self.assertEqual(len(list((self.path/'backups').glob('*.zip'))),1)
+        self.assertTrue(self.cli('backup')['verified'])
+        self.assertTrue(self.cli('verify','--file',result['backup'])['verified'])
+
+    def test_retention(self):
+        self.study(self.plan,self.first,self.second)
+        with self.assertRaisesRegex(ValueError,'确认大课'):
+            self.study(dict(self.review,retention_confirmed=False))
+        with self.assertRaisesRegex(ValueError,'快速复习'):
+            self.study(dict(self.review,quick=None))
+        self.study(self.review)
+        text=(self.path/'notes/lee-parker/A.md').read_text('utf8')
+        self.assertIn('数学思想与可迁移方法',text)
+        self.assertIn('课后取舍',text)
 
     def test_approval_and_order(self):
         for change in [dict(lessons=['a']*11),dict(preread=False),dict(doc='brendle-wang')]:

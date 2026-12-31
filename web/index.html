@@ -6,24 +6,25 @@
 <div class="shell">
 <aside class="sidebar">
  <div class="brand"><div class="mark">M</div><div><strong>MATH 600</strong><small>Mathematical Knowledge Library</small></div></div>
- <nav class="nav"><button id="home"><span class="shape">◉</span>数学知识库</button><button id="all"><span class="shape">▤</span>全部文献</button><button id="history"><span class="shape">▣</span>课程历史</button></nav>
- <section><div class="section-label">规范数学问题</div><div class="problem-menu" id="menu"></div></section>
- <details id="tree"><summary>MSC2020 学科索引</summary>
- <div class="control"><input type="search" id="code" placeholder="编码或学科名称" aria-label="搜索学科"></div>
- <div id="branches"></div></details>
+ <nav class="nav"><button id="all"><span class="shape">▤</span>全部文献</button><button id="history"><span class="shape">▣</span>学习档案</button>
+ <details id="home"><summary>数学问题</summary>
+ <div class="control"><input type="search" id="problemSearch" placeholder="搜索数学问题" aria-label="搜索数学问题"></div>
+ <div class="problem-menu" id="menu"></div></details></nav>
  <div class="nav tools"><button id="queue"><span class="shape">↻</span>前沿轮询</button><button id="backup"><span class="shape">▣</span>备份与恢复 · GitHub</button></div>
+ <details id="developer" hidden><summary>开发者工具</summary>
+ <a href="/demo">打开模拟课程验收库 →</a>
+ </details>
  <div class="side-footer">本机数据库 · Phase 4<br>MSC 仅辅助检索，拟定编码待核实。</div>
 </aside>
 <main class="main">
  <div id="switch"></div>
- <div class="head"><div><h1 id="title">数学知识库</h1><p class="subtitle">按规范问题查阅代表文献与关联成果</p></div><button id="refresh" class="prototype">↻ 刷新数据</button></div>
+ <div class="head"><div><h1 id="title">全部文献</h1><p class="subtitle">按规范问题查阅代表文献与关联成果</p></div><button id="refresh" class="prototype">↻ 刷新数据</button></div>
  <div class="toolbar">
- <div class="control search"><label for="q">全库搜索</label><input type="search" id="q" placeholder="数学问题、论文、作者、DOI…"></div>
+ <div class="control search"><label for="q">全库搜索</label><input type="search" id="q" placeholder="数学概念、笔记、文献、作者、DOI…"></div>
  <div class="control"><label for="grade">阅读等级</label><select id="grade"><option value="">全部等级</option><option>A</option><option>B</option><option>C</option><option>D</option><option>B-S</option></select></div>
  <div class="control"><label for="state">学习状态</label><select id="state"></select></div>
  </div>
  <div id="results" aria-live="polite">正在读取本机索引…</div>
 </main></div>
-<dialog id="reader"><div class="readerbar"><button id="back">返回</button><span id="caption"></span><button id="source">Markdown 原文</button><button id="close">关闭 ×</button></div><article id="body"></article></dialog>
 <script src="/vendor/markdown-it.min.js"></script><script src="/vendor/katex.min.js"></script>
 <script src="/study.js"></script><script src="/manage.js"></script><script src="/app.js"></script></html>

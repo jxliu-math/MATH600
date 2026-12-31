@@ -11,6 +11,21 @@ FIELDS = {
     'B-S': '交流背景 核心问题 主要定理 方法 研究联系 合作设想 知识缺口',
     'Review': '未达标原因 知识缺口'
 }
+QUICK = {
+    'A':'核心问题 结论与条件 核心困难 数学思想与可迁移方法 数学联系 记忆要点',
+    'B':'重大问题 结论与条件 先前困难 数学思想与可迁移方法 新增价值'
+}
+
+def recap(kind,values):
+    require(isinstance(values,dict),'请先整理快速复习内容')
+    required(values,QUICK[kind])
+    parts=['## 快速复习']
+    for key in QUICK[kind].split():
+        value=values[key].strip()
+        require(not re.search(r'(?im)^#|https?://|\]\(',value),'速览请直接写数学内容，不嵌入标题或链接')
+        parts.extend(['### '+key,value])
+    return '\n\n'.join(parts)
+
 def dump(x):
     return json.dumps(x,ensure_ascii=False)
 
@@ -34,6 +49,10 @@ def courses(db):
         for s in c['sessions']:
             s['papers']=json.loads(s['papers'])
         c['used']=sum(s['minutes'] for s in c['sessions'])
+        # Learning assessment and final archival are two separate milestones.
+        c['stage']=c['state']
+        if c['state']=='已完成':
+            c['stage']='待确认归档' if any(s['path'] for s in c['sessions']) else '已结课'
         c['assessments']=rows(db,'select * from assessments where course=? order by rowid',c['id'])
         c['notes']=rows(db,'select * from notes where course=? order by rowid',c['id'])
         c['changes']=rows(db,"select event,detail,created from decisions where target=? and event in ('plan','extend','review')",c['id'])
@@ -110,6 +129,8 @@ def note(db,files,x,kind,d,cid=None,seq=None):
     body=x['sections']
     required(body,FIELDS[kind])
     required(x,'locator')
+    for value in body.values():
+        require(isinstance(value,str) and not re.search(r'(?i)https?://|file:|\]\(',value),'请将笔记正文在系统内整理，原文位置单独填写')
     url=paper['url']
     if 'page' in x:
         require(type(x['page']) is int and x['page']>0,'PDF 页码无效')
@@ -126,15 +147,17 @@ def note(db,files,x,kind,d,cid=None,seq=None):
     parts=[f'# {title}',f'[{x["locator"]}]({url})']
     for name in FIELDS[kind].split():
         parts.extend(['## '+name,body[name].strip()])
+    if kind in QUICK:
+        parts.append(recap(kind,x.get('quick')))
+    if kind=='A':
+        require(x.get('retention_confirmed') is True,'请先与用户讨论并确认大课保留内容')
+        required(x,'retention')
+        parts.extend(['## 课后取舍',x['retention'].strip()])
     if kind=='B-S':
         qs=x['questions']
         require(isinstance(qs,list) and 3<=len(qs)<=5 and all(isinstance(q,str) and q.strip() for q in qs)
                 and len(set(map(key,qs)))==len(qs),'须提供 3–5 个不同交流问题')
         parts+=['## 交流问题','\n'.join('- '+q for q in qs),'合作设想仅供讨论，未确认对方意愿。']
-    if kind=='A':
-        parts.append('## 小课记录')
-        for s in rows(db,'select * from lessons where course=? order by seq',cid):
-            parts.append(f"- [{s['seq']} · {s['title']}](../../{s['path']})")
     if kind=='B':
         anchors=rows(db,"""select distinct n.title,n.path from links l join representatives r on l.problem=r.problem
             join notes n on n.doc=r.doc and n.kind='A' where l.doc=?""",d)
@@ -301,6 +324,9 @@ def indices(data,files):
                        '目标 范围 前置知识 证明依赖 内容分类 验收标准'.split()):
             lines.append(v+' · '+c['plan'][k])
         lines+=['## 课次']+[f'{i}. {v}' for i,v in enumerate(c['plan']['lessons'],1)]
+        if c['stage']=='已结课':
+            lines=['# '+c['title'],f"已结课 · {len(c['sessions'])} 节 · {c['used']} 分钟",c['plan']['goal'],
+                   f"[主问题](../../problems/{c['problem']}/index.md)"]
         lines+=['## 归档']+[f"- [{n['kind']} · {n['title']}](../../{n['path']})" for n in c['notes']]
         files[f"courses/{c['id']}/index.md"]='\n\n'.join(lines)+'\n'
     for p in data['problems'].values():
