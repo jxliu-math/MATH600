@@ -35,6 +35,7 @@ async function check(width){
  click('#all');set('#state','已阅读');ok(count()===2,'state');
  set('#state','');set('#q','Parker','input');ok(count()===1,'search');
  click('#menu [data-p="yamabe"]');ok(!el('#q').value,'own query');
+ ok(!d.body.textContent.includes('内部验收记录')&&!d.body.textContent.includes('评级与覆盖依据')&&!el('.hero').textContent.includes('测试数学范围')&&!el('.hero .chip')&&!!el('.hero .katex-display'),'math only');
  set('#q','Shared','input');ok(!count()&&el('.hero')&&!el('#detail'),'unrelated excluded');
  click('#all');ok(el('#q').value==='Parker'&&count()===1,'global retained');
  click('#menu [data-p="yamabe"]');ok(el('#q').value==='Shared'&&!count(),'problem retained');
@@ -51,7 +52,7 @@ async function check(width){
  set('#q','35J60','input');ok(count()===4&&el('.stat.A b').textContent==='1','msc metadata');
  set('#q','','input');click('#history');ok(el('#archiveSearch').value==='Shared','archive retained');click('#all');
  click('[data-doc="shared"] .other');ok(el('.hero').textContent.includes('Shared'),'shared');
- ok(el('.progress').textContent.includes('内积范数'),'covered scope');
+ ok(!el('.hero').textContent.includes('内积范数')&&el('.progress [data-course]'),'archive outside problem card');
  click('[data-course]');fit();
  ok(el('.hero').textContent.includes('185 分钟')&&!el('.plan')&&d.querySelectorAll('.session').length===2,'compact archive');
  ok(el('.archive-text strong')&&el('.archive-text .katex-display')&&el('.archive-text p .katex'),'archive math');
@@ -91,7 +92,7 @@ async function check(width){
    other.src=el('#openCopy').href;document.body.append(other);
    for(let i=0;i<50&&!other.contentDocument?.querySelector('.monitor');i++)await wait();
    const restored=other.contentDocument;
-   ok(restored.body.textContent.includes('恢复副本')&&restored.querySelectorAll('.record').length===2,'restore history');
+   ok(restored.body.textContent.includes('恢复副本')&&!restored.querySelector('.record')&&!restored.body.textContent.includes('模拟检索 · 未访问外部网站')&&restored.body.textContent.includes('暂无检索结果'),'hide operation history');
    restored.querySelector('#history').click();
    restored.querySelector('.course-entry summary').click();await wait();
    ok(restored.querySelector('.archive-text .katex-display')&&restored.querySelector('.archive-origin').textContent.includes('Shared'),'restored note');

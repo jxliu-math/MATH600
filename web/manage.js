@@ -34,7 +34,7 @@ function taskPanel(w){
  <div class="dates"><div>上次成功<b>${clock(w.success)}</b></div><div>下次计划<b>${clock(w.due)}</b></div></div>
  <p class="muted">检索起点 · ${clock(w.since)}　间隔 ${w.interval_days} 天</p>
  <details><summary>关键词与学科范围</summary><p>${esc(w.keywords.join(' · '))}</p>MSC · ${esc(w.codes.join(' · ')||'不限')}</details>
- ${latest?`<p class="muted">最近一次${latest.ok?'成功':'失败'} · ${esc(latest.detail)}</p>`:''}
+ ${latest?`<p class="muted">最近一次${latest.ok?'成功':'失败'}</p>`:''}
  ${canTest?`<div class="actions" data-item="${esc(w.problem)}" data-revision="${w.revision}">${w.ready?'<button data-op="failure">模拟失败</button><button data-op="success">模拟成功</button>':''}<button data-op="toggle" data-enable="${w.enabled?'no':'yes'}">${w.enabled?'暂停':'启用'}</button></div>`:''}</article>`;
 }
 function frontierPage(){
@@ -43,11 +43,11 @@ function frontierPage(){
  <h2>${f.tasks.length?'本轮 '+f.tasks.length+' 个问题':'当前没有到期任务'}</h2>
  <p class="hero-desc">${service.simulation?'模拟操作只更新验收库，不会发起网络请求。':'只有完成学习、充分覆盖且适合持续关注的问题才会入队。'}</p>
  ${f.tasks.map(t=>`<p class="window">${tag(t.problem,t.name)} ${clock(t.since)} → ${clock(t.until)}</p>`).join('')}
- </div><div class="hero-side"><strong>${f.queue.filter(w=>w.enabled).length} 个已启用</strong><span class="muted">共 ${f.history.length} 次记录</span></div></section>
- <section class="monitors">${f.queue.map(taskPanel).join('')||'<div class="empty">尚未建立监控问题。文献评级和工具关联不会自动触发检索。</div>'}</section>
- <div class="section-head"><h3>检索历史</h3><span>失败保留原检索起点</span></div>
- ${f.history.map(h=>`<article class="record"><div class="chips">${chip(h.ok?'成功':'失败',h.ok?'problem':'status')}${tag(h.problem,ps[h.problem].name)}<span class="muted">${clock(h.since)} → ${clock(h.until_time)}</span></div>
- <p>${esc(h.detail)}</p>${h.results.map(r=>`<p>${esc(r.candidate?'候选 '+r.candidate:r.grade)} · ${esc(r.title)} ${esc(r.guidance||'')} ${r.version?'v'+r.version:''}</p>`).join('')}</article>`).join('')||'<div class="empty">暂无检索记录</div>'}`;
+ </div><div class="hero-side"><strong>${f.queue.filter(w=>w.enabled).length} 个已启用</strong><span class="muted">共 ${f.history.reduce((count,h)=>count+h.results.length,0)} 条结果</span></div></section>
+ <section class="monitors">${f.queue.map(taskPanel).join('')||'<div class="empty">尚未建立监控问题。</div>'}</section>
+ <div class="section-head"><h3>检索结果</h3></div>
+ ${f.history.filter(h=>h.results.length).map(h=>`<article class="record"><div class="chips">${chip(h.ok?'成功':'失败',h.ok?'problem':'status')}${tag(h.problem,ps[h.problem].name)}<span class="muted">${clock(h.since)} → ${clock(h.until_time)}</span></div>
+ ${h.results.map(r=>`<p>${esc(r.candidate?'候选 '+r.candidate:r.grade)} · ${esc(r.title)} ${r.version?'v'+r.version:''}</p>`).join('')}</article>`).join('')||'<div class="empty">暂无检索结果</div>'}`;
 }
 function githubPanel(){
  const s=service.sync;

@@ -263,3 +263,9 @@ progress{accent-color:#8fc6b0;width:180px;max-width:100%;height:9px}
 .draft .archive-text{padding:10px;border:0}
 .finish{border-top:1px solid var(--border);padding:14px 6px}
 @media(max-width:600px){.compare nav{order:3;width:100%}.compare nav a{flex:1;text-align:center}.session-body{padding:8px}}
+
+.problem-hero>div{min-width:0}
+.problem-hero .hero-desc{max-width:none;margin:12px 0}
+.problem-hero .katex-display{margin:0;padding:8px 0;overflow-x:auto;overflow-y:hidden}
+.problem-hero .katex-display>.katex{text-align:left;font-size:1.08em}
+@media(max-width:600px){.problem-hero .katex-display>.katex{font-size:.94em}}

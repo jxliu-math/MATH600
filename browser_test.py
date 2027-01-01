@@ -19,6 +19,8 @@ def test():
                 frontier.configure(db,dict(problem=p))
             notes={}
             for action,doc in zip(sample_course.readings(),['brendle-wang','special']):
+                if doc=='special':
+                    action['sections']['合作设想']='比较不同范数下的最优逼近。'
                 teaching.apply(db,notes,dict(action,doc=doc))
             lib.export(db,folder,notes)
         db.close()
@@ -33,6 +35,8 @@ def test():
                         authors='Tester',year=2002,summary='测试',url='https://example.org/refresh'))
                 writer.close()
             view=original(conn)
+            view['problems']['yamabe'].update(evidence='内部验收记录',covered_scope='测试数学范围')
+            view['problems']['yamabe']['statement']+=r'\[R_g=\mathrm{const}\]'
             for i in range(18):
                 name=f'Extra {i}'
                 view['problems'][name]=dict(view['problems']['one'],id=name,name=name,aliases=[dict(label=name)])
@@ -74,11 +78,14 @@ def test():
         package=portable.backup(folder,'project')
         target=folder/'new machine'
         portable.restore(package['path'],target)
+        with lib.connect(target/'data') as restored:
+            assert sorted(r[0] for r in restored.execute('select ok from runs'))==[0,1]
+        restored.close()
         run=subprocess.Popen([sys.executable,'-B','math600.py','serve','--port','18608'],cwd=lib.root_path(target),
                              stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         try:
             assert run.stdout.readline().strip()==b'http://127.0.0.1:18608/'
-            for view,expected in [('queue',['失败','成功','Test one','Test two']),('history',['投影与不等式 · 模拟大课','185 分钟','已结课'])]:
+            for view,expected in [('queue',['暂无检索结果','成功','Test one','Test two']),('history',['投影与不等式 · 模拟大课','185 分钟','已结课'])]:
                 page=subprocess.run(opts+['--dump-dom','http://127.0.0.1:18608/#'+view],capture_output=True,timeout=45,check=True).stdout.decode()
                 assert all(k in page for k in expected),page[-800:]
             print('Restored project startup / history / coverage OK')

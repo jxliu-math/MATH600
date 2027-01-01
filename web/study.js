@@ -1,12 +1,35 @@
 'use strict';
 const prefix=location.pathname==='/'?'':location.pathname;
 let courseMode=!!prefix||location.hash==='#history', courses=[], activeCourse='', archiveQuery='', notes=[];
+// Older sample data includes test instructions in place of mathematical text.
+function cleanExamples(data){
+ for(const p of Object.values(data.problems)){
+   if(p.scope==='模拟知识单元 · 仅用于软件验收')p.scope='';
+ }
+ for(const d of data.papers){
+   if(d.authors==='模拟资料 · 链接仅供概念定位')d.authors='模拟资料';
+   if(d.summary==='自编练习 · 仅演示归档与覆盖记录。')d.summary=ps[d.links.find(r=>r.role==='main')?.problem]?.statement||'';
+   for(const n of d.notes||[]){
+     if(n.text)n.text=n.text.replace('模拟任务：明确取等的必要条件。','明确取等的必要条件。')
+       .replace('验收用自编练习，只演示归档。此处不作历史归属或真实评级。','')
+       .replace('仅演示交流模板，无真实合作对象。','').replace('没有已确认的合作方向。','');
+   }
+ }
+}
 const norm=v=>String(v??'').normalize('NFKC').trim().toLowerCase();
 function initStudy(data){
+ if(data.simulation){
+   cleanExamples(data);
+   const examples={inner:'|\\langle x,y\\rangle|\\leq \\|x\\|\\,\\|y\\|',triangle:'\\|x+y\\|\\leq\\|x\\|+\\|y\\|',projection:'P_L x=\\arg\\min_{y\\in L}\\|x-y\\|,\\quad L=\\mathrm{span}\\{v\\}'};
+   for(const p of Object.values(ps))if(examples[p.id]&&!p.statement.includes('\\['))p.statement+='\\['+examples[p.id]+'\\]';
+ }
  courses=(data.courses||[]).sort((a,b)=>b.created.localeCompare(a.created));
  notes=data.papers.flatMap(d=>d.notes||[]);
  for(const d of data.papers){
-   for(const n of d.notes||[])n.index=n.kind==='Review'?'':(n.text||'').split('## 课后取舍')[0].normalize('NFKC').toLowerCase();
+   for(const n of d.notes||[]){
+     if(n.kind==='B-S'&&n.text)n.text=n.text.replace('合作设想仅供讨论，未确认对方意愿。','');
+     n.index=n.kind==='Review'?'':(n.text||'').split('## 课后取舍')[0].normalize('NFKC').toLowerCase();
+   }
    d.search+=' '+norm([...d.codes,...d.links.map(r=>ps[r.problem].statement)].join(' '));
  }
  for(const c of courses){
@@ -26,14 +49,15 @@ function initStudy(data){
 function progressPanel(p){
  const cs=courses.filter(c=>p.courses?.includes(c.id));
  if(!cs.length)return '';
- return `<section class="progress">${p.covered_scope?`<b>实际范围</b> · ${esc(p.covered_scope)}`:''}
+ return `<section class="progress">
  <div class="chips">${cs.map(c=>`<button class="chip problem" data-course="${esc(c.id)}">学习档案 · ${esc(c.title)} →</button>`).join('')}</div></section>`;
 }
+const mathSections=new Set('原文结论 自己的推导 未验证猜想 讨论成果 知识缺口 历史与背景 定义与假设 核心结论 证明框架 关键方法 讨论与推导 重大问题 先前困难 准确结论 关键突破 新增价值 交流背景 核心问题 主要定理 方法 研究联系 合作设想 交流问题'.split(' '));
 function sections(n,exclude=[]){
  if(!n?.text)return '<p class="muted">归档正文暂时无法读取。</p>';
  return n.text.split(/^## /m).slice(1).map(s=>{
    const [heading,...body]=s.trim().split('\n');
-   if(['小课记录','接触文献','快速复习','课后取舍','相关 A 级笔记',...exclude].includes(heading))return '';
+   if(!mathSections.has(heading)||exclude.includes(heading)||!body.join('').trim())return '';
    return `<section><h3>${esc(heading==='关键方法'?'数学思想与可迁移方法':heading)}</h3>${md.render(body.join('\n'))}</section>`;
  }).join('');
 }
@@ -71,7 +95,8 @@ function renderCourse(c,body){
  const done=c.state==='已完成';
  const pending=c.stage==='待确认归档';
  const sessions=c.sessions.filter(s=>s.path);
- const refs=[...new Set([...c.plan.papers,...c.sessions.flatMap(s=>s.papers)])].filter(id=>id!==c.doc).map(doc).filter(Boolean);
+ const refIds=new Set([...c.plan.papers,...c.sessions.flatMap(s=>s.papers)]);
+ const refs=docs.filter(d=>d.id!==c.doc&&refIds.has(d.id));
  const links=c.plan.roles;
  const assessments=[...new Map((c?.assessments||[]).map(a=>[a.problem,a])).values()];
  const date=c.created.slice(0,10);

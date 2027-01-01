@@ -10,6 +10,18 @@ let ps={},docs=[],pid='',selected='',scope='';
 const filters=new Map();
 const docFields=['q','grade','state'];
 const doc=id=>docs.find(d=>d.id===id);
+const alphabet=new Intl.Collator('en',{sensitivity:'base'});
+function authorKey(d){
+ const first=(d.authors||'').split(/[·;；]/)[0].trim();
+ if(!first)return '\uffff';
+ if(first.includes(','))return first.replace(/,\s*/,' ');
+ const surname=first.match(/(?:^|\s)((?:(?:de|del|van|von|da|di|der|den|la)\s+)*\S+)$/i)[1];
+ return surname+' '+first.slice(0,-surname.length).trim();
+}
+function paperOrder(a,b){
+ return a.grade.localeCompare(b.grade)||alphabet.compare(authorKey(a),authorKey(b))
+   ||alphabet.compare(a.authors,b.authors)||alphabet.compare(a.title,b.title);
+}
 const match=(d,p)=>d.links.some(r=>r.problem===p);
 function switchScope(id){
  if(scope===id)return;
@@ -26,11 +38,12 @@ function choose(id){
 }
 function hero(p){
  const rep=doc(p.representative);
- return `<section class="hero"><div><div class="eyebrow">规范数学问题 · ${esc(p.aliases.find(a=>a.relation==='alias')?.label||p.id)}</div>
- <h2>${esc(p.name)}</h2><p class="hero-desc">${esc(p.statement)}</p><p class="hero-desc">${esc(p.scope)}</p>
- <div class="chips">${mscTags(p)}</div></div><div class="hero-side"><span class="label-sm">有效 A 代表</span>
- <strong>${rep?esc(rep.title):'暂无代表'}</strong>${rep?chip(rep.state,'status'):''}
- <span class="label-sm">覆盖状态 · ${esc(p.coverage)}</span>${esc(p.evidence)}</div></section>`;
+ const [question,formula]=(p.statement||'').split(/\\\[/,2);
+ const math=formula?md.renderInline('\\['+formula.split('\\]')[0]+'\\]'):'';
+ return `<section class="hero problem-hero"><div><h2>${esc(p.name)}</h2>
+ <p class="hero-desc">${esc(question.trim())}</p>${math}</div>
+ <div class="hero-side"><span class="label-sm">A 类代表</span>
+ <strong>${rep?esc(rep.title):'暂无代表'}</strong></div></section>`;
 }
 function card(d){
  const main=d.links.find(r=>r.role==='main');
@@ -58,6 +71,7 @@ function digestView(n){
  const sections=text.split(bs?/^## /m:/^### /m).slice(1);
  const blocks=sections.map(s=>{
    const [name,...lines]=s.trim().split('\n');
+   if(!bs&&!['核心问题','重大问题','结论与条件','核心困难','先前困难','数学思想与可迁移方法','数学联系','记忆要点','新增价值'].includes(name))return '';
    if(bs&&!['核心问题','主要定理','方法','研究联系','交流问题'].includes(name))return '';
    const label=name==='方法'?'数学思想与可迁移方法':name;
    return `<section class="recall-item ${label==='数学思想与可迁移方法'?'transfer':label==='记忆要点'?'takeaway':''}"><h4>${esc(label)}</h4>${md.render(lines.join('\n'))}</section>`;
@@ -81,7 +95,6 @@ function detail(d){
  <span>${role[r.role]} · ${esc(r.coverage)}${ps[r.problem].representative===d.id?' · 有效 A 代表':''}</span></button>`).join('')||'所属问题待归类'}</div>
  ${review||`<div class="detail-block"><h4>${d.grade==='C'?'一句话进展':'文献概览'}</h4><p>${esc(d.summary)}</p>${n?.unavailable?'笔记暂时无法读取':''}</div>`}
  <div class="paper-side">${reading}
- <details><summary>评级与覆盖依据</summary><p>${esc(d.reason||d.summary)}</p><p class="muted">初评 ${esc(d.initial)} · 固有 ${esc(d.intrinsic)} · 最终 ${d.grade}</p>${d.links.filter(r=>r.evidence).map(r=>`<p>${esc(ps[r.problem].name)} · ${esc(r.evidence)}</p>`).join('')}</details>
  <details><summary>书目与 MSC 分类</summary><p>${esc([d.doi,d.arxiv,n?.locator].filter(Boolean).join(' · '))}</p><p>${esc(d.msc.map(s=>s.priority+' '+s.code+' · '+s.status).join('、')||'MSC 待核实')}</p></details></div>
  <div class="paper-actions">${course}<a class="source" target="_blank" rel="noreferrer" href="${esc(d.url)}">原文入口 ↗</a></div></aside>`;
 }
@@ -108,12 +121,11 @@ function render(){
  switchScope(pid);
  document.querySelector('label[for=q]').textContent=p?'当前问题内搜索':'全库搜索';
  const list=docs.filter(visible);
- if(p)list.sort((a,b)=>Number(b.links[0]?.problem===pid)-Number(a.links[0]?.problem===pid));
  if(!list.some(d=>d.id===selected))selected=list[0]?.id;
  $('results').innerHTML=`${p?hero(p)+progressPanel(p):''}<div class="stats">${['A','B','C'].map(c=>`<div class="stat ${c}"><small>${c} 级文献</small><b>${list.filter(d=>d.grade===c).length}</b></div>`).join('')}</div>
  <div class="content"><section><div class="section-head"><h3>${p?'关联文献':'文献列表'}</h3><span>${list.length} 条 · 按文献去重</span></div>
  <div class="paper-list">${list.map(card).join('')||'<div class="empty">暂无符合条件的文献。</div>'}</div></section>${detail(doc(selected))}</div>
- <p class="footer-note">B-S 按原等级统计。</p>`;
+ `;
 }
 document.addEventListener('click',e=>{
  const jump=e.target.closest('[data-paper]');
@@ -134,7 +146,7 @@ async function get(path){
 async function load(){
  try{
    const data=await get(prefix+'/data');
-   ps=data.problems;docs=data.papers;
+   ps=data.problems;docs=data.papers.sort(paperOrder);
    initStudy(data);
    initManage(data);
    const st=$('state').value;
